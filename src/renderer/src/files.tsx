@@ -1,21 +1,32 @@
 // Nhập Excel và xuất các loại tệp. Chỉ nạp khi dùng tới.
+import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { readSheet } from "read-excel-file/universal";
 import writeExcelFile from "write-excel-file/universal";
 import { bookHtml } from "../../core/book.ts";
-import { solarText } from "../../core/dates.ts";
 import { createTree } from "../../core/edit.ts";
 import { fileName, toGedcom } from "../../core/gedcom.ts";
 import { toIcs } from "../../core/ics.ts";
-import { today } from "../../core/lunar.ts";
 import { photoFiles } from "../../core/pack.ts";
-import { OVERLAP, sheets, tiles } from "../../core/paper.ts";
-import type { Paper } from "../../core/paper.ts";
+import {
+  bothWays,
+  OVERLAP,
+  printable,
+  sheets,
+  tiles,
+  worth,
+} from "../../core/paper.ts";
+import type { Paper, Sheets } from "../../core/paper.ts";
+import { SIGN } from "../../core/poster.ts";
+import type { Box, Poster } from "../../core/poster.ts";
 import { fromRows, HEADERS, toRows } from "../../core/sheet.ts";
 import type { Tree } from "../../core/types.ts";
-import { AltarDrawing, Bands, Drawing, PAPER } from "./Drawing.tsx";
-import { DISPLAY_FONT, FONT_CSS, TEXT_FONT, textWidth } from "./fonts.ts";
+import { ART } from "./art.ts";
+import { pageNumbers } from "./BookView.tsx";
+import { AltarDrawing, Bands, Drawing, PAPER, Sign } from "./Drawing.tsx";
+import { DISPLAY_FONT, FONT_CSS, TEXT_FONT } from "./fonts.ts";
+import { Foot, PosterDrawing, posterFor } from "./Poster.tsx";
 import {
   api,
   ask,
@@ -26,10 +37,8 @@ import {
   saveFile,
   toast,
 } from "./store.ts";
-import type { useTreePlan } from "./TreeScreen.tsx";
+import type { TreePlan } from "./TreeScreen.tsx";
 import { photoUrl } from "./ui.tsx";
-
-export type TreePlan = ReturnType<typeof useTreePlan>;
 
 // ---------- Excel ----------
 
@@ -71,17 +80,25 @@ export async function importSheet(bytes: Uint8Array, title: string) {
   });
 }
 
-const WIDTHS = [8, 26, 10, 9, 9, 13, 9, 16, 16, 9];
+const WIDTHS = [8, 26, 10, 9, 9, 13, 16, 22, 9, 10, 16, 16, 9];
+/** Số dòng trống được đặt sẵn kiểu chữ cho cột ngày, để gõ thêm người. */
+const SPARE_ROWS = 300;
 
 async function writeSheet(path: string, rows: string[][]) {
   const [head, ...body] = rows;
+  // Cột ngày phải là kiểu chữ, không thì Excel tự đổi "3/1910" thành 1/3/1910.
+  const cell = (value: string, i: number) =>
+    HEADERS[i].startsWith("Ngày")
+      ? { value: value || undefined, type: String, format: "@" }
+      : value || null;
+  const spare = Array.from({ length: SPARE_ROWS }, () => HEADERS.map(() => ""));
   const cells = [
     head.map((value) => ({
       value,
       fontWeight: "bold" as const,
       backgroundColor: "#f0e6cf",
     })),
-    ...body.map((row) => row.map((value) => value || null)),
+    ...[...body, ...spare].map((row) => row.map(cell)),
   ];
   const blob = await writeExcelFile(cells, {
     columns: HEADERS.map((_, i) => ({ width: WIDTHS[i] ?? 20 })),
@@ -90,32 +107,46 @@ async function writeSheet(path: string, rows: string[][]) {
   }).toBlob();
   await api.write(path, new Uint8Array(await blob.arrayBuffer()));
 }
+
+const EXAMPLES: Record<string, string>[] = [
+  {
+    Mã: "P1",
+    "Họ và tên": "Nguyễn Văn Tổ",
+    "Giới tính": "Nam",
+    "Mã vợ/chồng": "P2",
+    "Ngày sinh": "1880",
+    "Ngày mất": "10/2/1945 ÂL",
+    "Đã mất": "x",
+  },
+  {
+    Mã: "P2",
+    "Họ và tên": "Trần Thị Lành",
+    "Giới tính": "Nữ",
+    "Mã vợ/chồng": "P1",
+    "Ngày sinh": "1885",
+    "Đã mất": "x",
+  },
+  {
+    Mã: "P3",
+    "Họ và tên": "Nguyễn Văn Trưởng",
+    "Giới tính": "Nam",
+    "Mã cha": "P1",
+    "Mã mẹ": "P2",
+    "Con thứ": "1",
+    "Ngày sinh": "3/1910",
+  },
+];
+
 export const exportSheet = (tree: Tree) =>
   saveFile(`${fileName(tree.name)}.xlsx`, (path) =>
     writeSheet(path, toRows(tree)),
   );
 export const exportTemplate = () =>
   saveFile("mau-nhap-gia-pha.xlsx", (path) =>
-    writeSheet(
-      path,
-      [
-        HEADERS,
-        [
-          "P1",
-          "Nguyễn Văn Tổ",
-          "Nam",
-          "",
-          "",
-          "P2",
-          "",
-          "1880",
-          "10/2/1945 ÂL",
-          "x",
-        ],
-        ["P2", "Trần Thị Lành", "Nữ", "", "", "P1", "", "1885", "", "x"],
-        ["P3", "Nguyễn Văn Trưởng", "Nam", "P1", "P2", "", "1", "3/1910"],
-      ].map((row) => HEADERS.map((_, i) => row[i] ?? "")),
-    ),
+    writeSheet(path, [
+      HEADERS,
+      ...EXAMPLES.map((row) => HEADERS.map((label) => row[label] ?? "")),
+    ]),
   );
 
 // ---------- GEDCOM, lịch ----------
@@ -151,35 +182,70 @@ async function inlinePhotos(tree: Tree, files: string[], size: number) {
   return urls;
 }
 
+/** Bản in đã dàn xong theo khổ giấy. */
+export interface Print {
+  view: TreePlan;
+  box: Box;
+  sheets: Sheets;
+  /** Có khi in kiểu cổ truyền. */
+  poster?: Poster;
+}
+
+export function layPrint(view: TreePlan, paper: Paper, across: number): Print {
+  if (!view.antique) {
+    const box = printBox(view);
+    return { view, box, sheets: sheets(box, paper, across) };
+  }
+  const { poster } = posterFor(view);
+  const ways = bothWays(poster.box, paper, across, Infinity);
+  if (paper === "fit")
+    return { view, box: poster.box, sheets: ways[0], poster };
+  return ways
+    .map((s): Print => {
+      // Dàn lại cho viền chạm đúng mép in được của tờ giấy, hoặc của cả tấm ghép.
+      const area = printable(s);
+      const laid = posterFor(view, area.w / area.h);
+      const { box } = laid.poster;
+      return { ...laid, box, sheets: { ...s, scale: area.w / box.w } };
+    })
+    .reduce((a, b) => (worth(b.sheets) > worth(a.sheets) ? b : a));
+}
+
 const PAD = 40;
 const LANE = 74;
 
-/** Khung bản in: phần cây đang xem, chừa chỗ cho nhãn đời và dòng chú giải. */
-export function printBox({ box, plan, horizontal }: TreePlan) {
+/** Cây một hai người vẫn đủ rộng để đọc được chú giải. */
+const LEAST = 520;
+
+/** Khung bản in giản dị: phần cây đang xem, chừa chỗ cho nhãn đời và chú giải. */
+function printBox({ box, plan, horizontal }: TreePlan): Box {
   const labels = plan.rows.length > 1;
   const left = labels && !horizontal ? LANE : 0;
+  const inner = box.w + PAD * 2 + left;
+  const w = Math.max(inner, LEAST);
   return {
-    x: box.x - PAD - left,
+    x: box.x - PAD - left - (w - inner) / 2,
     y: box.y - PAD - (horizontal ? 28 : 0),
-    w: box.w + PAD * 2 + left,
-    h: box.h + PAD * 2 + 44 + (horizontal ? 28 : 0),
+    w,
+    h: box.h + PAD * 2 + 60 + (horizontal ? 28 : 0),
   };
 }
 
 export function PrintDrawing({
-  view,
+  print,
   photos,
 }: {
-  view: TreePlan;
+  print: Print;
   photos: { get(file: string): string | undefined };
 }) {
+  const { view, box: frame, poster } = print;
+  if (poster)
+    return <PosterDrawing view={view} poster={poster} photos={photos} />;
   const { tree, plan, altar, horizontal, genOf } = view;
-  const frame = printBox(view);
   const text = {
     fontFamily: `"${TEXT_FONT}", sans-serif`,
     fill: PAPER.muted,
   };
-  const note = `Khung vòm: đã mất. Nền màu: người trong họ. Nền trắng: dâu, rể. Nét đứt: con nuôi. In ngày ${solarText(today())}.`;
   return (
     <>
       <rect
@@ -217,53 +283,72 @@ export function PrintDrawing({
         photoUrl={(file) => photos.get(file) ?? ""}
         still
       />
-      <text
-        {...text}
-        x={frame.x + frame.w - 20}
-        y={frame.y + frame.h - 20}
-        textAnchor="end"
-        fontSize={Math.min(
-          12,
-          (12 * (frame.w - 40)) / textWidth(note, `400 12px "${TEXT_FONT}"`),
-        )}
-      >
-        {note}
-      </text>
+      <Foot
+        view={view}
+        palette={PAPER}
+        cx={frame.x + frame.w / 2}
+        y={frame.y + frame.h - 66}
+        room={frame.w - 40}
+        scale={1}
+      />
       <title>{tree.name}</title>
     </>
   );
 }
 
 /** Nội dung bên trong thẻ <svg>, đã nhúng ảnh. */
-async function drawingMarkup(view: TreePlan): Promise<string> {
+async function drawingMarkup(print: Print): Promise<string> {
+  const { view } = print;
   const { tree, plan } = view;
   const files = view.photos
     ? plan.nodes.flatMap((n) => tree.people[n.id].photos?.[0]?.file ?? [])
     : [];
   const photos = await inlinePhotos(tree, [...new Set(files)], 260);
+  return markupOf(<PrintDrawing print={print} photos={photos} />);
+}
+
+/** Vẽ hình ra chữ, bỏ thẻ <svg> bao ngoài. */
+function markupOf(drawing: ReactNode): string {
   const host = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   const root = createRoot(host);
-  flushSync(() => root.render(<PrintDrawing view={view} photos={photos} />));
+  flushSync(() => root.render(drawing));
   const markup = new XMLSerializer().serializeToString(host);
   root.unmount();
   return markup.replace(/^<svg[^>]*>|<\/svg>$/g, "");
 }
 
-function svgFile(markup: string, view: TreePlan, below = 0): string {
-  const { x, y, w, h: frame } = printBox(view);
-  const h = frame + below;
+function svgFile(markup: string, { box }: Print, below = 0): string {
+  const { x, y, w } = box;
+  const h = box.h + below;
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${Math.ceil(w)}" height="${Math.ceil(h)}" viewBox="${x} ${y} ${w} ${h}"><style>${FONT_CSS}</style>${markup}</svg>`;
 }
 
-export const exportSvg = (view: TreePlan) =>
-  saveFile(`pha-do-${fileName(view.tree.name)}.svg`, async (path) =>
-    api.write(path, svgFile(await drawingMarkup(view), view)),
+/** Corel, Illustrator, Inkscape không đọc được ảnh WebP: đổi sang PNG. */
+async function withoutWebp(markup: string) {
+  for (const url of new Set(markup.match(/data:image\/webp;[^"]+/g))) {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = [image.width, image.height];
+    canvas.getContext("2d")!.drawImage(image, 0, 0);
+    markup = markup.replaceAll(url, canvas.toDataURL("image/png"));
+  }
+  return markup;
+}
+
+export const exportSvg = (print: Print) =>
+  saveFile(`pha-do-${fileName(print.view.tree.name)}.svg`, async (path) =>
+    api.write(
+      path,
+      svgFile(await withoutWebp(await drawingMarkup(print)), print),
+    ),
   );
 
 /** Trình duyệt giới hạn ảnh vẽ ra 16384 px mỗi cạnh. */
 const MAX_SIDE = 16_000;
 const MAX_AREA = 180_000_000;
-export function pngScale({ w, h }: { w: number; h: number }) {
+export function imageScale({ w, h }: { w: number; h: number }) {
   return Math.min(3, MAX_SIDE / Math.max(w, h), Math.sqrt(MAX_AREA / (w * h)));
 }
 
@@ -273,6 +358,8 @@ const PROBES = [
   ...[400, 500, 600, 700].map((w) => `${w} 20px "${TEXT_FONT}"`),
 ].flatMap((font) => ["M", "Ệ"].map((char) => ({ font, char })));
 const CELL = 30;
+/** Mép tờ phả có thể lem xuống dải ô mẫu một hai điểm ảnh, đừng tính là mực. */
+const SPILL = 4;
 
 /**
  * Phông nhúng trong ảnh SVG còn nạp tiếp sau khi ảnh báo đã xong, vẽ ngay thì
@@ -286,7 +373,9 @@ async function fontsReady(image: HTMLImageElement, top: number) {
     pen.clearRect(0, 0, canvas.width, CELL);
     pen.drawImage(image, 0, -top, width, image.height);
     const drawn = PROBES.every((_, i) =>
-      pen.getImageData(i * CELL, 0, CELL, CELL).data.some((v) => v > 0),
+      pen
+        .getImageData(i * CELL, SPILL, CELL, CELL - SPILL)
+        .data.some((v) => v > 0),
     );
     if (drawn) return;
     await new Promise((done) => setTimeout(done, 30));
@@ -294,15 +383,20 @@ async function fontsReady(image: HTMLImageElement, top: number) {
   throw new Error("Chưa vẽ được chữ lên ảnh. Hãy thử lại hoặc xuất PDF.");
 }
 
-export const exportPng = (view: TreePlan) =>
-  saveFile(`pha-do-${fileName(view.tree.name)}.png`, async (path) => {
-    const frame = printBox(view);
-    const scale = pngScale(frame);
+/** Nền giấy cổ lưu PNG nặng hàng chục MB, khó gửi, nên kiểu cổ truyền dùng JPG. */
+export const imageType = ({ poster }: Print) => (poster ? "jpg" : "png");
+
+export const exportImage = (print: Print) => {
+  const type = imageType(print);
+  const name = `pha-do-${fileName(print.view.tree.name)}.${type}`;
+  return saveFile(name, async (path) => {
+    const frame = print.box;
+    const scale = imageScale(frame);
     const probes = PROBES.map(
       ({ font, char }, i) =>
         `<text x="${frame.x + i * CELL + 5}" y="${frame.y + frame.h + 24}" style='font:${font}'>${char}</text>`,
     ).join("");
-    const svg = svgFile((await drawingMarkup(view)) + probes, view, CELL);
+    const svg = svgFile((await drawingMarkup(print)) + probes, print, CELL);
     const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
     try {
       const image = new Image();
@@ -316,7 +410,7 @@ export const exportPng = (view: TreePlan) =>
       pen.scale(scale, scale);
       pen.drawImage(image, 0, 0);
       const blob = await new Promise<Blob | null>((done) =>
-        canvas.toBlob(done, "image/png"),
+        canvas.toBlob(done, type === "jpg" ? "image/jpeg" : "image/png", 0.92),
       );
       if (!blob) throw new Error("Phả đồ quá lớn để xuất ảnh. Hãy xuất PDF.");
       await api.write(path, new Uint8Array(await blob.arrayBuffer()));
@@ -324,20 +418,20 @@ export const exportPng = (view: TreePlan) =>
       URL.revokeObjectURL(url);
     }
   });
+};
 
 const page = (css: string, body: string) =>
   `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:"><style>${FONT_CSS}${css}</style></head><body>${body}</body></html>`;
 
-export const exportTreePdf = (view: TreePlan, paper: Paper, across: number) =>
-  saveFile(`pha-do-${fileName(view.tree.name)}.pdf`, async (path) => {
-    const frame = printBox(view);
-    const s = sheets(frame, paper, across);
+export const exportTreePdf = (print: Print) =>
+  saveFile(`pha-do-${fileName(print.view.tree.name)}.pdf`, async (path) => {
+    const { box: frame, sheets: s } = print;
     const [iw, ih] = [s.w - s.margin * 2, s.h - s.margin * 2];
-    const markup = await drawingMarkup(view);
+    const markup = await drawingMarkup(print);
     const css = `@page{size:${s.w}mm ${s.h}mm;margin:0}body{margin:0}
 .sheet{position:relative;width:${s.w}mm;height:${s.h}mm;padding:${s.margin}mm;box-sizing:border-box;break-after:page;overflow:hidden}
 .sheet:last-child{break-after:auto}.sheet>svg{display:block;width:${iw}mm;height:${ih}mm}
-.sheet>p{position:absolute;left:${s.margin}mm;bottom:1.5mm;margin:0;font:7pt "${TEXT_FONT}";color:#6b625c}`;
+.sheet>p{position:absolute;left:${s.margin}mm;bottom:4.5mm;margin:0;font:7pt "${TEXT_FONT}";color:#6b625c}`;
     const parts = tiles(frame, s);
     const body = parts
       .map((t, i) => {
@@ -355,20 +449,48 @@ export const exportTreePdf = (view: TreePlan, paper: Paper, across: number) =>
         return `<div class="sheet"><svg viewBox="${area}" preserveAspectRatio="xMidYMid meet">${inner}</svg>${label}</div>`;
       })
       .join("");
-    await api.writePdf(path, page(css, body));
+    await api.write(path, await api.pdf(page(css, body)));
   });
 
-export const exportBook = (tree: Tree, photos: boolean, contacts: boolean) =>
-  saveFile(`sach-gia-pha-${fileName(tree.name)}.pdf`, async (path) => {
-    const urls = photos
-      ? await inlinePhotos(tree, photoFiles(tree), 420)
-      : new Map<string, string>();
-    await api.writePdf(
+// ---------- Sách ----------
+
+export interface BookChoice {
+  photos: boolean;
+  contacts: boolean;
+}
+
+async function bookParts(tree: Tree, { photos, contacts }: BookChoice) {
+  const urls = photos
+    ? await inlinePhotos(tree, photoFiles(tree), 420)
+    : new Map<string, string>();
+  const sign = markupOf(
+    <Sign cx={SIGN.w / 2} y={0} w={SIGN.w} text={tree.motto ?? ""} />,
+  );
+  return {
+    fonts: FONT_CSS,
+    cover: ART.cover,
+    sign: `<svg viewBox="0 0 ${SIGN.w} ${SIGN.h}">${sign}</svg>`,
+    photo: (file: string) => urls.get(file),
+    contacts,
+  };
+}
+
+/** In hai lượt: lượt đầu để biết mỗi mục rơi vào trang nào mà ghi mục lục. */
+export async function makeBook(tree: Tree, choice: BookChoice) {
+  const parts = await bookParts(tree, choice);
+  const pages = await pageNumbers(await api.pdf(bookHtml(tree, parts)));
+  return api.pdf(bookHtml(tree, { ...parts, pages }));
+}
+
+export const saveBook = (tree: Tree, make: () => Promise<Uint8Array>) =>
+  saveFile(`sach-gia-pha-${fileName(tree.name)}.pdf`, async (path) =>
+    api.write(path, await make()),
+  );
+
+export const exportPhone = (tree: Tree, choice: BookChoice) =>
+  saveFile(`${fileName(tree.name)}.html`, async (path) =>
+    api.write(
       path,
-      bookHtml(tree, {
-        fonts: FONT_CSS,
-        photo: (file) => urls.get(file),
-        contacts,
-      }),
-    );
-  });
+      bookHtml(tree, { ...(await bookParts(tree, choice)), phone: true }),
+    ),
+  );

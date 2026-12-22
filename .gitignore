@@ -4,3 +4,7 @@ dist/
 receipts/
 review-receipts/
 *.log
+# Tệp cài chép ra ngoài và dữ liệu của từng nhà
+/*.exe
+/Gia phả */
+*.giapha

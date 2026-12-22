@@ -1,24 +1,28 @@
-import { Download, FolderOpen } from "lucide-react";
+import { BookOpen, Download, FolderOpen } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { namePoints, PAPERS, sheets, tiles } from "../../core/paper.ts";
+import { namePoints, PAPERS, tiles } from "../../core/paper.ts";
 import type { Paper, Sheets } from "../../core/paper.ts";
+import { BookView } from "./BookView.tsx";
 import {
-  exportBook,
   exportCalendar,
   exportGedcom,
-  exportPng,
+  exportImage,
+  exportPhone,
   exportSheet,
   exportSvg,
   exportTemplate,
   exportTreePdf,
-  pngScale,
+  imageType,
+  layPrint,
+  imageScale,
+  makeBook,
   PrintDrawing,
-  printBox,
+  saveBook,
 } from "./files.tsx";
-import type { TreePlan } from "./files.tsx";
-import { exportPack, pickFile, set, useTree } from "./store.ts";
-import { useTreePlan } from "./TreeScreen.tsx";
+import { attempt, exportPack, pickFile, set, useTree } from "./store.ts";
+import { StyleSwitch, useTreePlan } from "./TreeScreen.tsx";
+import type { TreePlan } from "./TreeScreen.tsx";
 import { Check, photoUrl } from "./ui.tsx";
 
 export default function ExportScreen() {
@@ -108,8 +112,10 @@ const metres = (mm: number) =>
   (mm / 1000).toLocaleString("vi", { maximumFractionDigits: 2 });
 
 function describe(paper: Paper, s: Sheets): string {
-  if (paper === "fit")
-    return `Một trang ${metres(s.w)} × ${metres(s.h)} m, hợp để đem ra tiệm in khổ lớn hoặc in bạt.`;
+  if (paper === "fit") {
+    const small = Math.min(s.w, s.h) <= 297 && Math.max(s.w, s.h) <= 420;
+    return `Một trang ${metres(s.w)} × ${metres(s.h)} m, ${small ? "in vừa trên một tờ A3" : "hợp để đem ra tiệm in khổ lớn hoặc in bạt"}.`;
+  }
   const way = s.w > s.h ? "nằm ngang" : "đứng";
   return s.cols * s.rows === 1
     ? `Một tờ ${paper} ${way}.`
@@ -125,11 +131,14 @@ function legibility(points: number): string {
 function TreePrint({ view }: { view: TreePlan }) {
   const [paper, setPaper] = useState<Paper>("fit");
   const [across, setAcross] = useState(1);
-  const frame = useMemo(() => printBox(view), [view]);
-  const s = sheets(frame, paper, across);
+  const print = useMemo(
+    () => layPrint(view, paper, across),
+    [view, paper, across],
+  );
+  const { box: frame, sheets: s } = print;
   const points = namePoints(s.scale);
   const parts = tiles(frame, s);
-  const scale = pngScale(frame);
+  const scale = imageScale(frame);
   const photos = { get: (file: string) => photoUrl(view.tree.id, file) };
   const { name } = view.tree.people[view.rootId];
   return (
@@ -142,7 +151,7 @@ function TreePrint({ view }: { view: TreePlan }) {
             role="img"
             aria-label="Xem trước bản in"
           >
-            <PrintDrawing view={view} photos={photos} />
+            <PrintDrawing print={print} photos={photos} />
             {parts.length > 1 &&
               parts.map((t) => (
                 <rect
@@ -167,6 +176,15 @@ function TreePrint({ view }: { view: TreePlan }) {
             <button className="link" onClick={() => set({ tab: "tree" })}>
               Chọn phần khác
             </button>
+          </p>
+          <div className="field">
+            <span>Kiểu</span>
+            <StyleSwitch />
+          </div>
+          <p className="muted">
+            {view.antique
+              ? "Nền giấy cổ, viền hoa sen, hoành phi câu đối, hợp để treo."
+              : "Nền trắng, ít tốn mực, hợp để soát lại hoặc in ở nhà."}
           </p>
           <div className="row bottom">
             <label className="field">
@@ -209,13 +227,16 @@ function TreePrint({ view }: { view: TreePlan }) {
             <Save
               primary
               label="Lưu PDF"
-              onClick={() => exportTreePdf(view, paper, across)}
+              onClick={() => exportTreePdf(print)}
             />
-            <Save label="Lưu ảnh PNG" onClick={() => exportPng(view)} />
-            <Save label="Lưu SVG" onClick={() => exportSvg(view)} />
+            <Save
+              label={`Lưu ảnh ${imageType(print).toUpperCase()}`}
+              onClick={() => exportImage(print)}
+            />
+            <Save label="Lưu SVG" onClick={() => exportSvg(print)} />
           </div>
           <p className="muted">
-            Ảnh PNG rộng {Math.round(frame.w * scale).toLocaleString("vi")} ×{" "}
+            Ảnh rộng {Math.round(frame.w * scale).toLocaleString("vi")} ×{" "}
             {Math.round(frame.h * scale).toLocaleString("vi")} điểm ảnh.
           </p>
         </div>
@@ -228,27 +249,55 @@ function Book() {
   const tree = useTree();
   const [photos, setPhotos] = useState(true);
   const [contacts, setContacts] = useState(false);
+  const [open, setOpen] = useState<Uint8Array | null>(null);
+  const [making, setMaking] = useState(false);
+  const make = () => makeBook(tree, { photos, contacts });
+  const view = async () => {
+    setMaking(true);
+    setOpen((await attempt(make, "Đang dàn trang sách…")) ?? null);
+    setMaking(false);
+  };
   return (
     <section>
       <h2>Sách gia phả</h2>
+      <div className="row wrap choices">
+        <Check checked={photos} onChange={setPhotos}>
+          Có ảnh chân dung, ảnh mộ
+        </Check>
+        <Check checked={contacts} onChange={setContacts}>
+          Có nơi ở, điện thoại, email
+        </Check>
+      </div>
       <Row
         title="Sách khổ A4"
-        text="Gồm bìa, phả ký, hồ sơ từng người theo đời, bảng ngày giỗ và bảng tra tên."
+        text="Gồm bìa, mục lục, phả ký, hồ sơ từng người theo đời, bảng ngày giỗ và bảng tra tên."
       >
-        <div className="stack">
-          <Check checked={photos} onChange={setPhotos}>
-            In ảnh chân dung
-          </Check>
-          <Check checked={contacts} onChange={setContacts}>
-            In nơi ở, điện thoại, email
-          </Check>
-        </div>
+        <button
+          className="btn primary"
+          disabled={making}
+          onClick={() => void view()}
+        >
+          <BookOpen /> Xem cả cuốn
+        </button>
+        <Save label="Lưu PDF" onClick={() => saveBook(tree, make)} />
+      </Row>
+      <Row
+        title="Bản xem trên điện thoại"
+        text="Một tệp để gửi cho con cháu qua Zalo, email. Xem không cần mạng, không phải cài phần mềm."
+      >
         <Save
-          primary
-          label="Lưu PDF"
-          onClick={() => exportBook(tree, photos, contacts)}
+          label="Lưu bản điện thoại"
+          onClick={() => exportPhone(tree, { photos, contacts })}
         />
       </Row>
+      {open && (
+        <BookView
+          name={tree.name}
+          bytes={open}
+          onSave={() => void saveBook(tree, async () => open)}
+          onClose={() => setOpen(null)}
+        />
+      )}
     </section>
   );
 }

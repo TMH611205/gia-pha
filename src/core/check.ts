@@ -24,6 +24,8 @@ export function review(tree: Tree, thisYear = today().y): Review {
     const [born, died] = [p.birth?.y, p.death?.y];
     const add = (text: string) => errors.push({ id: p.id, text });
     if (born && died && died < born) add("Năm mất trước năm sinh.");
+    if (born && died && died - born > 110)
+      add(`Sinh ${born}, mất ${died}: thọ tới ${died - born + 1} tuổi.`);
     if (born && born > thisYear) add("Năm sinh ở tương lai.");
     if (died && died > thisYear) add("Năm mất ở tương lai.");
     if (born && !isDeceased(p) && thisYear - born > 110)

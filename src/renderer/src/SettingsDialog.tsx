@@ -7,6 +7,7 @@ import {
   attempt,
   commit,
   confirm,
+  copyOut,
   dateTime,
   saveSettings,
   set,
@@ -21,7 +22,10 @@ const ZOOMS = [0.9, 1, 1.15, 1.3, 1.5];
 export function SettingsDialog() {
   const s = useStore((x) => x.settings);
   const open = useStore((x) => !!x.tree);
+  const copyError = useStore((x) => x.copyError);
   const put = (patch: Partial<Settings>) => void saveSettings(patch);
+  const copyInto = (backupDir: string) =>
+    void saveSettings({ backupDir }).then(copyOut);
   return (
     <Modal
       title="Cài đặt"
@@ -101,7 +105,7 @@ export function SettingsDialog() {
             className="btn"
             onClick={async () => {
               const backupDir = await api.pickFolder();
-              if (backupDir) put({ backupDir });
+              if (backupDir) copyInto(backupDir);
             }}
           >
             <FolderOpen /> Chép thêm ra thư mục khác
@@ -110,17 +114,23 @@ export function SettingsDialog() {
             <button
               type="button"
               className="btn"
-              onClick={() => put({ backupDir: "" })}
+              onClick={() => copyInto("")}
             >
               Thôi chép
             </button>
           )}
         </div>
-        <p className="muted">
-          {s.backupDir
-            ? `Đang chép sang ${s.backupDir} mỗi giờ và khi thoát.`
-            : "Chọn thư mục Google Drive, OneDrive hoặc USB để hỏng máy vẫn còn phả."}
-        </p>
+        {copyError ? (
+          <p className="error" role="alert">
+            {copyError}
+          </p>
+        ) : (
+          <p className="muted">
+            {s.backupDir
+              ? `Đang chép sang ${s.backupDir} mỗi giờ và khi thoát.`
+              : "Chọn thư mục Google Drive, OneDrive hoặc USB để hỏng máy vẫn còn phả."}
+          </p>
+        )}
         {open && <Restore />}
         <button
           type="button"

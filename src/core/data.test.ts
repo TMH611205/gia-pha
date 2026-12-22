@@ -23,10 +23,11 @@ import { decodeGedcom, fileName, fromGedcom, toGedcom } from "./gedcom.ts";
 import { toIcs } from "./ics.ts";
 import { layout } from "./layout.ts";
 import type { LayoutOptions } from "./layout.ts";
+import { today } from "./lunar.ts";
 import { fold, relations } from "./relations.ts";
 import { sampleTree } from "./sample.ts";
 import { fromRows, HEADERS, toRows } from "./sheet.ts";
-import type { Person, Tree } from "./types.ts";
+import type { PDate, Person, Tree } from "./types.ts";
 import { parseTree } from "./validate.ts";
 
 const byName = (tree: Tree, name: string) =>
@@ -139,9 +140,48 @@ test("ngày giỗ, tuổi, lịch việc họ", () => {
   assert.ok(elders.every((e) => e.age >= 70 && e.age % 5 === 0));
 });
 
+test("tuổi ta tính theo năm âm, sinh 29/2 không mất ngày", () => {
+  const born = (birth: PDate, extra: Partial<Person> = {}): Tree =>
+    savePerson(createTree("T"), {
+      id: "P1",
+      name: "A",
+      gender: "M",
+      birth,
+      ...extra,
+    });
+  // Sinh 15/1/1957 dương lịch là 15 tháng Chạp năm Bính Thân 1956.
+  const tree = born({ d: 15, m: 1, y: 1957 });
+  assert.deepEqual(
+    [2025, 2026].map((y) => longevity(tree, y).map((e) => e.age)),
+    [[70], []],
+  );
+  assert.equal(longevity(born({ y: 1957 }), 2026)[0].age, 70);
+  const gone = born(
+    { d: 5, m: 1, y: 1940 },
+    { death: { d: 20, m: 12, y: 1999, lunar: true } },
+  );
+  assert.equal(ageText(gone.people.P1), "hưởng thọ 61 tuổi");
+
+  const leap = occasions(
+    born({ d: 29, m: 2, y: 2000 }),
+    { d: 1, m: 1, y: 2027 },
+    { d: 31, m: 12, y: 2028 },
+  );
+  assert.deepEqual(
+    leap.map((o) => `${o.date.d}/${o.date.m}/${o.date.y}`),
+    ["28/2/2027", "29/2/2028"],
+  );
+});
+
 test("phả mẫu sạch lỗi và giữ nguyên qua kiểm tra dữ liệu", () => {
   const tree = sampleTree();
   assert.deepEqual(review(tree).errors, []);
+  const typo = savePerson(tree, {
+    ...tree.people.P1,
+    birth: { y: 1880 },
+    death: { d: 10, m: 2, y: 2026 },
+  });
+  assert.match(review(typo).errors[0].text, /thọ tới 147 tuổi/);
   assert.deepEqual(
     shape(parseTree(JSON.parse(JSON.stringify(tree)))),
     shape(tree),
@@ -216,6 +256,52 @@ test("Excel: xuất rồi nhập lại không đổi gì", () => {
   assert.deepEqual(shape(fresh.tree), shape(tree));
 });
 
+test("Excel: giữ con nuôi, ngày cưới, ly hôn; sửa ở dòng nào cũng nhận", () => {
+  let tree = createTree("T");
+  for (const [id, name, gender] of [
+    ["P1", "Chồng", "M"],
+    ["P2", "Vợ cả", "F"],
+    ["P3", "Vợ hai", "F"],
+  ] as const)
+    tree = savePerson(tree, { id, name, gender });
+  tree = savePerson(tree, {
+    id: "P4",
+    name: "Con nuôi",
+    gender: "M",
+    father: "P1",
+    adopted: true,
+  });
+  tree = marry(tree, "P1", "P2", { divorced: true });
+  tree = marry(tree, "P1", "P3", { date: { d: 5, m: 2, y: 1950 } });
+  const rows = toRows(tree);
+  const at = (id: string, label: string) =>
+    [rows.find((r) => r[0] === id)!, HEADERS.indexOf(label)] as const;
+  const read = (base = tree) => {
+    const { tree: back, warnings } = fromRows(base, rows);
+    assert.deepEqual(warnings, []);
+    assert.equal(back.people.P4.adopted, true);
+    return back.unions.map((u) => [u.b, formatDate(u.date), !!u.divorced]);
+  };
+  const kept = [
+    ["P2", "", true],
+    ["P3", "5/2/1950", false],
+  ];
+  assert.deepEqual(read(createTree("Mới")), kept);
+  assert.deepEqual(read(), kept);
+
+  // Mỗi cặp có hai dòng, dòng kia vẫn mang ngày cũ.
+  for (const id of ["P1", "P3"]) {
+    const [row, i] = at(id, "Ngày cưới");
+    const old = row[i];
+    row[i] = old.replace("1950", "1952");
+    assert.equal(read()[1][1], "5/2/1952", id);
+    row[i] = old;
+  }
+  const [wife, left] = at("P3", "Mã vợ/chồng đã ly hôn");
+  wife[left] = "x";
+  assert.equal(read()[1][2], true);
+});
+
 test("Excel: tên cột lỏng, dò theo tên, báo lỗi theo dòng", () => {
   const { tree, warnings, added } = fromRows(createTree("T"), [
     ["DANH SÁCH HỌ TRẦN"],
@@ -237,6 +323,20 @@ test("Excel: tên cột lỏng, dò theo tên, báo lỗi theo dòng", () => {
     warnings.join(" "),
     /Dòng 4.*bậy.*Dòng 6.*thiếu họ tên|Dòng 6.*Dòng 4/s,
   );
+  // Gõ "10/2" và "3/1910" thì Excel tự điền cho đủ ngày.
+  const day = (y: number, m: number, d: number) =>
+    new Date(Date.UTC(y, m - 1, d));
+  const odd = fromRows(createTree("T"), [
+    ["Họ tên", "Ngày sinh", "Ngày mất", "Ngày cưới"],
+    ["A", day(1910, 3, 1), day(today().y, 2, 10)],
+    ["B", "", "10/2"],
+    ["C", "", "10/2 ÂL", "1950"],
+  ]).warnings.join("\n");
+  assert.match(odd, /Dòng 2: Excel ghi ngày 1\/3\/1910/);
+  assert.match(odd, new RegExp(`Dòng 2: Excel ghi ngày 10/2/${today().y}`));
+  assert.match(odd, /Dòng 3: ngày mất 10\/2 không ghi ÂL.*gõ 10\/2 ÂL/);
+  assert.match(odd, /Dòng 4: có ngày cưới nhưng thiếu mã/);
+  assert.equal(odd.split("\n").length, 4);
   assert.throws(() => fromRows(createTree("T"), [["x"]]), /Họ và tên/);
   assert.equal(HEADERS.length, new Set(HEADERS).size);
 });
@@ -322,6 +422,7 @@ test("phả đồ: thẻ không đè nhau, đường nối đủ", () => {
     { horizontal: true },
     { spouses: false },
     { card: { w: 112, h: 142 } },
+    { gap: 1.8, air: 2.5 },
     { maxDepth: 3 },
     { mode: "ancestors" as const, rootId: byName(tree, "Lê Quang Huy").id },
   ]) {

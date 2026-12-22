@@ -114,6 +114,7 @@ export function PersonActions({ id }: { id: string }) {
 }
 
 const DETAILS: TextField[] = [
+  "hanNom",
   "taboo",
   "courtesy",
   "pseudonym",
@@ -142,6 +143,10 @@ function Panel({ tree, person }: { tree: Tree; person: Person }) {
   const g = gen.get(id);
   const gone = isDeceased(person);
   const [portrait] = photos;
+  const album =
+    gone && person.grave
+      ? [...photos, { file: person.grave, caption: "Phần mộ" }]
+      : photos;
   const mates = spouses(id);
   const kids = children(id);
   const siblings = [
@@ -250,14 +255,15 @@ function Panel({ tree, person }: { tree: Tree; person: Person }) {
           <p className="prose">{person.bio}</p>
         </section>
       )}
-      {photos.length > 0 && (
+      {album.length > 0 && (
         <section>
           <h3>Ảnh</h3>
           <div className="photos">
-            {photos.map((p, i) => (
+            {album.map((p, i) => (
               <button
                 key={p.file}
                 aria-label={p.caption ?? `Ảnh ${i + 1}`}
+                title={p.caption}
                 onClick={() => setPhoto(i)}
               >
                 <img src={photoUrl(tree.id, p.file)} alt="" loading="lazy" />
@@ -266,19 +272,19 @@ function Panel({ tree, person }: { tree: Tree; person: Person }) {
           </div>
         </section>
       )}
-      {photo !== null && photos[photo] && (
+      {photo !== null && album[photo] && (
         <Modal
-          title={photos[photo].caption ?? person.name}
+          title={album[photo].caption ?? person.name}
           className="viewer"
           onClose={() => setPhoto(null)}
           footer={
-            photos.length > 1 && (
+            album.length > 1 && (
               <>
                 <button
                   type="button"
                   className="btn"
                   onClick={() =>
-                    setPhoto((photo + photos.length - 1) % photos.length)
+                    setPhoto((photo + album.length - 1) % album.length)
                   }
                 >
                   Ảnh trước
@@ -286,7 +292,7 @@ function Panel({ tree, person }: { tree: Tree; person: Person }) {
                 <button
                   type="button"
                   className="btn"
-                  onClick={() => setPhoto((photo + 1) % photos.length)}
+                  onClick={() => setPhoto((photo + 1) % album.length)}
                 >
                   Ảnh sau
                 </button>
@@ -295,8 +301,8 @@ function Panel({ tree, person }: { tree: Tree; person: Person }) {
           }
         >
           <img
-            src={photoUrl(tree.id, photos[photo].file)}
-            alt={photos[photo].caption ?? person.name}
+            src={photoUrl(tree.id, album[photo].file)}
+            alt={album[photo].caption ?? person.name}
           />
         </Modal>
       )}

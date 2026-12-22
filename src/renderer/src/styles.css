@@ -891,6 +891,7 @@ textarea.input {
 .library {
   flex: 1;
   display: grid;
+  grid-auto-rows: max-content;
   align-content: safe center;
   justify-items: center;
   gap: 8px;
@@ -903,7 +904,7 @@ textarea.input {
     filter: drop-shadow(0 6px 10px rgb(20 14 13 / 0.25));
   }
   .motto {
-    margin-top: 8px;
+    margin-top: 14px;
     font-size: 17px;
     color: var(--muted);
   }
@@ -918,23 +919,15 @@ textarea.input {
 }
 .book {
   position: relative;
-  width: 172px;
+  width: 188px;
 
   .cover {
     position: relative;
     display: block;
-    width: 172px;
-    height: 238px;
+    width: 188px;
+    height: 266px;
     border-radius: 2px 4px 4px 2px;
-    background:
-      linear-gradient(90deg, #e3bd68 0 0) 21px 0 / 1.5px 100% no-repeat,
-      repeating-linear-gradient(
-          transparent 0 38.9px,
-          #e3bd68 0 40.4px,
-          transparent 0 47.6px
-        )
-        0 0 / 21px 100% no-repeat,
-      linear-gradient(90deg, rgb(0 0 0 / 0.28), transparent 9%) var(--cover);
+    background: #7d1110 center / cover;
     /* Mép giấy phía ngoài gáy. */
     box-shadow:
       1px 1px 0 #f3ecdc,
@@ -947,23 +940,16 @@ textarea.input {
   button.cover:hover {
     translate: 0 -5px;
   }
+  /* Nằm gọn trong khung giấy ngà của tranh bìa. */
   .slip {
     position: absolute;
-    top: 16px;
-    right: 18px;
+    inset: 20.8% 37.4% 20.8% 35.7%;
     display: grid;
     align-content: center;
-    width: 62px;
-    min-height: 130px;
-    max-height: 206px;
-    padding: 10px 4px;
-    background: #f6efdc;
-    color: #221b18;
-    outline: 1px solid #221b18;
-    outline-offset: -4px;
+    color: #7d1110;
     font-family: "Phudu", sans-serif;
     font-weight: 700;
-    line-height: 1.12;
+    line-height: 1.16;
     text-align: center;
   }
   .about {
@@ -1071,6 +1057,31 @@ button.book {
     top: 8px;
     translate: -50% 0;
   }
+}
+/* Kiểu cổ truyền: nền giấy sắc (vân giấy đặt trong TreeScreen), nhãn đời sơn son thếp vàng. */
+.canvas.antique {
+  background: light-dark(#f3e1b7, transparent) center / cover;
+
+  .lane {
+    background: #8e1b14;
+    box-shadow:
+      inset 0 0 0 1px #8e1b14,
+      inset 0 0 0 2px #e3bd68;
+    color: #ffeab5;
+  }
+}
+.canvas > .hint {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 180px);
+  padding: 8px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  text-align: center;
+  translate: -50% 0;
 }
 .legend,
 .zoom {
@@ -1315,6 +1326,16 @@ button.book {
   }
   .mate .input {
     width: 240px;
+  }
+  .grave {
+    align-items: center;
+
+    img {
+      width: 96px;
+      height: 72px;
+      border-radius: 6px;
+      object-fit: cover;
+    }
   }
 }
 .grid {
@@ -1860,7 +1881,7 @@ button.book {
   gap: 36px;
   max-width: 1060px;
 
-  h2 {
+  section > h2 {
     padding-bottom: 8px;
     border-bottom: 1px solid var(--ink);
   }
@@ -1880,14 +1901,14 @@ button.book {
 .preview {
   display: grid;
   place-items: center;
-  height: 400px;
+  height: clamp(400px, 66vh, 660px);
   padding: 16px;
   border-radius: 8px;
   background: light-dark(#d9dcd5, #120d0c);
 
-  svg {
+  > svg {
     max-width: 100%;
-    max-height: 368px;
+    max-height: calc(clamp(400px, 66vh, 660px) - 32px);
     background: #fff;
     box-shadow: 0 2px 10px rgb(20 14 13 / 0.25);
   }
@@ -1913,8 +1934,50 @@ button.book {
     flex: none;
     gap: 16px;
   }
-  .stack {
-    display: grid;
+}
+.choices {
+  gap: 4px 24px;
+  padding-top: 12px;
+}
+/* Các trang sách bày trên nền gỗ tối, bấm vào một trang thì phóng to. */
+.modal.book-view {
+  width: calc(100vw - 48px);
+  height: calc(100vh - 84px);
+  max-width: none;
+  max-height: none;
+  /* Nằm dưới các nút thu nhỏ, đóng của Windows. */
+  margin-top: 60px;
+
+  > form {
+    height: 100%;
+    max-height: none;
+  }
+  .body {
+    grid-template-columns: repeat(auto-fill, minmax(max(210px, 21%), 1fr));
+    gap: 22px;
+    padding: 24px;
+    background: #2a211e;
+
+    button {
+      aspect-ratio: 210 / 297;
+      background: #fff;
+      box-shadow: 0 4px 16px rgb(0 0 0 / 0.45);
+      cursor: zoom-in;
+    }
+    div,
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  }
+  &.wide .body {
+    grid-template-columns: minmax(0, 900px);
+    justify-content: center;
+
+    button {
+      cursor: zoom-out;
+    }
   }
 }
 

@@ -5,8 +5,8 @@ import type { Plugin } from "vite";
 const CSP = [
   "default-src 'none'",
   "script-src 'self'",
-  // Thư viện Excel nén và giải nén tệp lớn trong worker tạo từ blob.
-  "worker-src blob:",
+  // 'self' cho thư viện đọc PDF; blob: vì thư viện Excel nén, giải nén tệp lớn trong worker tạo từ blob.
+  "worker-src 'self' blob:",
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self' data:",
   "img-src 'self' data: blob: giapha:",

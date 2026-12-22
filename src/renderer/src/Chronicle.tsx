@@ -3,8 +3,8 @@ import { useEffect, useId, useState } from "react";
 import { layout } from "../../core/layout.ts";
 import { relations } from "../../core/relations.ts";
 import type { Tree } from "../../core/types.ts";
-import { AltarDrawing, altarFor, cardSize, DARK, LIGHT } from "./Drawing.tsx";
-import { commit, getState, useTree } from "./store.ts";
+import { AltarDrawing, altarFor, cardSize, paletteFor } from "./Drawing.tsx";
+import { commit, getState, useStore, useTree } from "./store.ts";
 import { Field, Menu, PersonPicker, useDark } from "./ui.tsx";
 
 const MOTTOES = [
@@ -173,10 +173,11 @@ export function Chronicle() {
 /** Hoành phi và câu đối như sẽ treo trên phả đồ. */
 function Preview() {
   const tree = useTree();
-  const palette = useDark() ? DARK : LIGHT;
+  const antique = useStore((s) => s.settings.view.antique);
+  const palette = paletteFor(antique, useDark());
   const { root } = relations(tree);
   if (!root) return null;
-  const card = cardSize(false, false);
+  const card = cardSize(false, false, antique);
   const plan = layout(tree, {
     mode: "descendants",
     rootId: root.id,
@@ -187,7 +188,7 @@ function Preview() {
     maxDepth: 1,
     collapsed: new Set(),
   });
-  const altar = altarFor(tree, plan, card, false)!;
+  const altar = altarFor(tree, plan, card, false, antique)!;
   const { x, y, w, h } = altar.box;
   return (
     <svg

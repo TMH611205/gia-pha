@@ -1,7 +1,8 @@
 import { BookPlus, Ellipsis, FileDown, FolderOpen, Trash2 } from "lucide-react";
-import type { CSSProperties } from "react";
+import { SIGN } from "../../core/poster.ts";
 import type { Summary } from "../../shared/api.ts";
-import { Board } from "./Drawing.tsx";
+import { ART } from "./art.ts";
+import { Sign } from "./Drawing.tsx";
 import { DISPLAY_FONT, textWidth } from "./fonts.ts";
 import {
   exportPack,
@@ -14,24 +15,18 @@ import {
 } from "./store.ts";
 import { Menu } from "./ui.tsx";
 
-const COVERS = ["#8e1b14", "#28414f", "#4b3a63", "#4a5426"];
-/** Màu bìa theo mã phả, để mỗi cuốn giữ nguyên màu qua các lần mở. */
-const coverOf = (id: string) =>
-  COVERS[[...id].reduce((sum, c) => sum + c.charCodeAt(0), 0) % COVERS.length];
-
 function Lintel() {
   const text = "Mộc bản thủy nguyên";
-  const size = 46;
-  const w = textWidth(text, `700 ${size}px "${DISPLAY_FONT}"`) + 110;
+  const { w, h } = SIGN;
   return (
     <svg
       className="lintel"
-      viewBox={`0 0 ${w} 92`}
-      width={w}
+      viewBox={`0 0 ${w} ${h}`}
+      width={w * 0.8}
       role="img"
       aria-label={text}
     >
-      <Board cx={w / 2} board={{ y: 0, w, h: 92, text, size }} />
+      <Sign cx={w / 2} y={0} w={w} text={text} />
     </svg>
   );
 }
@@ -67,18 +62,16 @@ export function Library() {
 
 function Book({ book }: { book: Summary }) {
   const words = book.name.split(/\s+/);
-  // Vừa cả bề ngang nhãn sách (48px) lẫn chiều cao (180px).
+  // Vừa cả bề ngang nhãn ngà giữa bìa (44px) lẫn chiều cao (142px).
   const widest = Math.max(
     ...words.map((w) => textWidth(w, `700 26px "${DISPLAY_FONT}"`)),
   );
-  const size = Math.min(26, (26 * 48) / widest, 180 / words.length / 1.12);
+  const size = Math.min(26, (26 * 44) / widest, 142 / words.length / 1.16);
   return (
-    <article
-      className="book"
-      style={{ "--cover": coverOf(book.id) } as CSSProperties}
-    >
+    <article className="book">
       <button
         className="cover"
+        style={{ backgroundImage: `url(${ART.cover})` }}
         aria-label={`Mở ${book.name}`}
         onClick={() => void openTree(book.id)}
       >

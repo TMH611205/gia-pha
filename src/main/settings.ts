@@ -25,6 +25,7 @@ const DEFAULTS: Stored = {
   backupDir: "",
   lastTree: "",
   view: {
+    antique: true,
     horizontal: false,
     spouses: true,
     daughters: true,

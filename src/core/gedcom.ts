@@ -13,6 +13,7 @@ const TAGS: [TextField, string][] = [
   ["education", "EDUC"],
   ["titles", "TITL"],
   ["bio", "NOTE"],
+  ["hanNom", "_HANNOM"],
   ["taboo", "_HUY"],
   ["courtesy", "_TU"],
   ["pseudonym", "_HIEU"],
