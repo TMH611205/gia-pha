@@ -73,6 +73,9 @@ export function toLunar(p?: PDate): Lunar | null {
   return solar && solarToLunar(solar);
 }
 
+/** Năm âm lịch của một ngày, để tính tuổi ta. Sinh trước Tết thì vẫn thuộc năm cũ. */
+const lunarYear = (p?: PDate) => toLunar(p)?.y ?? p?.y;
+
 const WEEKDAYS = [
   "Thứ Hai",
   "Thứ Ba",
@@ -104,7 +107,7 @@ export function ageText(p: Person, now = today()): string {
   if (!birth?.y) return "";
   if (isDeceased(p)) {
     if (!p.death?.y) return "";
-    const age = p.death.y - birth.y + 1;
+    const age = lunarYear(p.death)! - lunarYear(birth)! + 1;
     if (age < 1) return "";
     return `${age >= 60 ? "hưởng thọ" : "hưởng dương"} ${age} tuổi`;
   }
@@ -152,7 +155,8 @@ export function occasions(tree: Tree, from: Solar, to: Solar): Occasion[] {
     for (let y = first; y <= last; y++) {
       const date = lunar
         ? anniversary(d, m, y)
-        : fromJd(toJd({ d: m === 2 && d === 29 ? 28 : d, m, y }));
+        : // Sinh 29/2 thì năm không nhuận lùi về 28/2.
+          { d: dateError({ d, m, y }) ? 28 : d, m, y };
       const jd = toJd(date);
       const text = jd >= start && jd <= end ? detail(y) : null;
       if (text !== null)
@@ -217,7 +221,7 @@ export function longevity(tree: Tree, y: number) {
   const { gen } = relations(tree);
   return Object.values(tree.people)
     .filter((p) => !isDeceased(p) && p.birth?.y && !p.birth.about)
-    .map((person) => ({ person, age: y - person.birth!.y! + 1 }))
+    .map((person) => ({ person, age: y - lunarYear(person.birth)! + 1 }))
     .filter(({ age }) => age >= 70 && age <= 120 && age % 5 === 0)
     .sort(
       (a, b) =>

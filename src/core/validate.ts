@@ -62,6 +62,7 @@ export function parseTree(raw: unknown): Tree {
         caption: text(p.caption, 500),
       }));
     if (photos.length) person.photos = photos;
+    if (isPhotoFile(value.grave)) person.grave = value.grave;
     people[id] = person;
   }
   const exists = (id: unknown): id is string =>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { namePoints, sheets, tiles } from "./paper.ts";
+import { namePoints, printable, sheets, tiles } from "./paper.ts";
 import type { Paper } from "./paper.ts";
 
 test("khổ giấy: hình nằm trọn trong các tờ, tờ kề nhau có dải chồng", () => {
@@ -19,6 +19,9 @@ test("khổ giấy: hình nằm trọn trong các tờ, tờ kề nhau có dải
         assert.ok(last.x + last.w >= box.x + box.w - 0.5);
         assert.ok(last.y + last.h >= box.y + box.h - 0.5);
         if (s.cols > 1) assert.ok(parts[0].x + parts[0].w > parts[1].x);
+        const area = printable(s);
+        assert.ok(Math.abs(last.x + last.w - box.x - area.w / s.scale) < 0.01);
+        assert.ok(Math.abs(last.y + last.h - box.y - area.h / s.scale) < 0.01);
       }
   assert.ok(namePoints(sheets({ w: 4000, h: 1000 }, "fit").scale) > 8);
   assert.ok(sheets({ w: 90_000, h: 1000 }, "fit").w <= 5000);

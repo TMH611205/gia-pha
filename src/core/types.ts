@@ -30,6 +30,8 @@ export interface Person {
   birth?: PDate;
   death?: PDate;
   deceased?: boolean;
+  /** Tên viết bằng chữ Hán hoặc chữ Nôm. */
+  hanNom?: string;
   /** Tên húy, tên tự, tên hiệu, tên thụy. */
   taboo?: string;
   courtesy?: string;
@@ -49,6 +51,8 @@ export interface Person {
   branch?: string;
   /** Ảnh đầu tiên là ảnh chân dung. */
   photos?: Photo[];
+  /** Tên tệp ảnh phần mộ. */
+  grave?: string;
 }
 
 /** Hôn phối. Thứ tự trong `Tree.unions` là thứ tự vợ cả, vợ hai. */
@@ -93,6 +97,7 @@ export interface Tree {
 
 /** Các trường chữ của một người, dùng chung cho biểu mẫu, Excel và kiểm tra dữ liệu nhập. */
 export const TEXT_FIELDS = [
+  "hanNom",
   "taboo",
   "courtesy",
   "pseudonym",
@@ -112,6 +117,7 @@ export const TEXT_FIELDS = [
 export type TextField = (typeof TEXT_FIELDS)[number];
 
 export const FIELD_LABELS: Record<TextField, string> = {
+  hanNom: "Tên chữ Hán Nôm",
   taboo: "Tên húy",
   courtesy: "Tên tự",
   pseudonym: "Tên hiệu",

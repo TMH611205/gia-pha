@@ -5,6 +5,9 @@ import { isDeceased } from "../../core/dates.ts";
 import { layout } from "../../core/layout.ts";
 import type { Layout, LayoutNode } from "../../core/layout.ts";
 import { relations } from "../../core/relations.ts";
+import type { Tree } from "../../core/types.ts";
+import type { ViewOptions } from "../../shared/api.ts";
+import { ART } from "./art.ts";
 import {
   AltarDrawing,
   altarFor,
@@ -12,12 +15,11 @@ import {
   branchNames,
   cardPath,
   cardSize,
-  DARK,
   Drawing,
-  LIGHT,
+  paletteFor,
   rowStep,
 } from "./Drawing.tsx";
-import type { Palette } from "./Drawing.tsx";
+import type { Altar, Card, Palette } from "./Drawing.tsx";
 import { PersonActions } from "./Profile.tsx";
 import {
   getState,
@@ -30,11 +32,27 @@ import {
 import { Check, Menu, PersonPicker, photoUrl, Seg, useDark } from "./ui.tsx";
 
 /** Bản dàn trang của phần cây đang xem, dùng chung cho màn hình và bản in. */
-export function useTreePlan() {
+export interface TreePlan {
+  tree: Tree;
+  plan: Layout;
+  card: Card;
+  altar: Altar | null;
+  box: Layout["box"];
+  genOf: (depth: number) => number;
+  rootId: string;
+  ancestors: boolean;
+  antique: boolean;
+  horizontal: boolean;
+  photos: boolean;
+  colorBy: ViewOptions["colorBy"];
+  /** Dàn lại, giãn các đời `gap` lần và giãn anh em `air` lần. */
+  respace: (gap: number, air?: number) => TreePlan;
+}
+
+export function useTreePlan(): TreePlan {
   const tree = useTree();
-  const { horizontal, spouses, daughters, colorBy, ...view } = useStore(
-    (s) => s.settings.view,
-  );
+  const { antique, horizontal, spouses, daughters, colorBy, ...view } =
+    useStore((s) => s.settings.view);
   const wanted = useStore((s) => s.root);
   const ancestors = useStore((s) => s.ancestors);
   const collapsed = useStore((s) => s.collapsed);
@@ -45,38 +63,48 @@ export function useTreePlan() {
     [view.photos, tree],
   );
   return useMemo(() => {
-    const card = cardSize(horizontal, photos);
-    const plan = layout(tree, {
-      mode: ancestors ? "ancestors" : "descendants",
-      rootId,
-      horizontal,
-      card,
-      spouses,
-      daughters,
-      maxDepth: view.depth || Infinity,
-      collapsed,
-    });
-    const altar = ancestors ? null : altarFor(tree, plan, card, horizontal);
+    const card = cardSize(horizontal, photos, antique);
     const first = relations(tree).gen.get(rootId) ?? 1;
     const genOf = (depth: number) => first + (ancestors ? -depth : depth);
-    const box = altar?.box ?? plan.box;
-    return {
-      tree,
-      plan,
-      card,
-      altar,
-      box,
-      genOf,
-      rootId,
-      ancestors,
-      horizontal,
-      photos,
-      colorBy,
+    const respace = (gap: number, air = 1): TreePlan => {
+      const plan = layout(tree, {
+        mode: ancestors ? "ancestors" : "descendants",
+        rootId,
+        horizontal,
+        card,
+        spouses,
+        daughters,
+        maxDepth: view.depth || Infinity,
+        collapsed,
+        gap,
+        air,
+      });
+      const altar = ancestors
+        ? null
+        : altarFor(tree, plan, card, horizontal, antique);
+      const box = altar?.box ?? plan.box;
+      return {
+        tree,
+        plan,
+        card,
+        altar,
+        box,
+        genOf,
+        rootId,
+        ancestors,
+        antique,
+        horizontal,
+        photos,
+        colorBy,
+        respace,
+      };
     };
+    return respace(1);
   }, [
     tree,
     rootId,
     ancestors,
+    antique,
     horizontal,
     spouses,
     daughters,
@@ -95,7 +123,7 @@ interface Camera {
 const MIN = 0.06;
 const MAX = 2.5;
 /** Mức phóng nhỏ nhất khi mới mở, để tên người vẫn đọc được. */
-const READABLE = 0.8;
+const readable = (card: Card) => (card.tall ? 0.95 : 0.8);
 const clamp = (n: number, lo: number, hi: number) =>
   Math.min(hi, Math.max(lo, n));
 
@@ -104,7 +132,8 @@ export function TreeScreen() {
   const { tree, plan, card, altar, box, horizontal, genOf } = view;
   const selected = useStore((s) => s.selected);
   const focus = useStore((s) => s.focus);
-  const palette = useDark() ? DARK : LIGHT;
+  const dark = useDark();
+  const palette = paletteFor(view.antique, dark);
   const svg = useRef<SVGSVGElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [cam, setCam] = useState<Camera | null>(null);
@@ -121,16 +150,14 @@ export function TreeScreen() {
 
   const fit = (least = MIN): Camera => {
     const pad = 36;
-    const all = Math.min(
-      (size.w - pad * 2) / box.w,
-      (size.h - pad * 2) / box.h,
-      1.1,
-    );
+    // Chừa thêm bên dưới cho bảng chú giải.
+    const high = size.h - pad * 2 - 28;
+    const all = Math.min((size.w - pad * 2) / box.w, high / box.h, 1.1);
     const k = Math.max(all, least);
     // Phóng lớn hơn mức vừa màn hình thì canh theo người gốc, sát mép trên.
     const [cx, cy] = [altar?.cx ?? 0, 0];
     const wide = box.w * k > size.w - pad * 2;
-    const tall = box.h * k > size.h - pad * 2;
+    const tall = box.h * k > high;
     return {
       k,
       x: wide
@@ -144,7 +171,7 @@ export function TreeScreen() {
           : view.ancestors
             ? size.h - pad - (box.y + box.h) * k
             : pad - box.y * k
-        : size.h / 2 - (box.y + box.h / 2) * k,
+        : pad + high / 2 - (box.y + box.h / 2) * k,
     };
   };
 
@@ -187,7 +214,13 @@ export function TreeScreen() {
     });
 
   // Đổi gốc hay đổi kiểu cây thì canh lại từ đầu; sửa phả thì giữ yên chỗ đang nhìn.
-  const shape = [view.rootId, view.ancestors, horizontal, view.photos].join();
+  const shape = [
+    view.rootId,
+    view.ancestors,
+    view.antique,
+    horizontal,
+    view.photos,
+  ].join();
   const before = useRef<{ plan: Layout; shape: string } | null>(null);
   useLayoutEffect(() => {
     if (!size.w || !plan.nodes.length) return;
@@ -195,7 +228,8 @@ export function TreeScreen() {
     before.current = { plan, shape };
     // Đang trượt dở tới chỗ của bản dàn trang cũ thì thôi.
     cancelAnimationFrame(flight.current);
-    if (!cam || old?.shape !== shape) return setCam(reveal(fit(READABLE)));
+    if (!cam || old?.shape !== shape)
+      return setCam(reveal(fit(readable(card))));
     if (old.plan === plan) return;
     const [mx, my] = [
       (size.w / 2 - cam.x) / cam.k,
@@ -210,7 +244,7 @@ export function TreeScreen() {
         (best, n) => (!best || distance(n) < distance(best) ? n : best),
         null,
       );
-    if (!pin) return setCam(fit(READABLE));
+    if (!pin) return setCam(fit(readable(card)));
     const to = now.get(pin.key)!;
     setCam({
       ...cam,
@@ -366,7 +400,14 @@ export function TreeScreen() {
   return (
     <>
       <TreeToolbar />
-      <div className="canvas">
+      <div
+        className={`canvas ${view.antique ? "antique" : ""}`}
+        style={
+          view.antique && !dark
+            ? { backgroundImage: `url(${ART.paper})` }
+            : undefined
+        }
+      >
         <svg
           ref={svg}
           tabIndex={0}
@@ -451,6 +492,12 @@ export function TreeScreen() {
                 Đời {genOf(depth)}
               </span>
             ))}
+        {view.ancestors && plan.nodes.length === 1 && (
+          <p className="hint">
+            Chưa ghi cha mẹ của {tree.people[view.rootId].name}. Chọn người khác
+            ở thanh trên để xem tổ tiên.
+          </p>
+        )}
         <Legend palette={palette} />
         <div className="zoom" role="group" aria-label="Phóng to, thu nhỏ">
           <button
@@ -597,6 +644,7 @@ function TreeToolbar() {
         }
       >
         <div className="options">
+          <StyleSwitch />
           <Check
             checked={view.spouses}
             onChange={(spouses) => setView({ spouses })}
@@ -646,6 +694,22 @@ function TreeToolbar() {
         <UserPlus /> <span className="label">Thêm người</span>
       </button>
     </div>
+  );
+}
+
+/** Kiểu vẽ, dùng chung cho màn hình và bản in. */
+export function StyleSwitch() {
+  const antique = useStore((s) => s.settings.view.antique);
+  return (
+    <Seg
+      label="Kiểu phả đồ"
+      value={antique ? "co" : "gian"}
+      options={[
+        { value: "co", label: "Cổ truyền" },
+        { value: "gian", label: "Giản dị" },
+      ]}
+      onChange={(v) => setView({ antique: v === "co" })}
+    />
   );
 }
 

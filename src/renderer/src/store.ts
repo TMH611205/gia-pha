@@ -65,6 +65,8 @@ export interface State {
   version: string;
   library: Summary[];
   update: UpdateState;
+  /** Lý do lần chép ra thư mục sao lưu gần nhất bị hỏng. */
+  copyError: string;
   tree: Tree | null;
   past: Tree[];
   future: Tree[];
@@ -80,6 +82,8 @@ export interface State {
   peopleFilter: string;
   dialog: Dialog | null;
   prompt: Prompt | null;
+  /** Các hộp thoại đang mở, cái sau cùng nằm trên. */
+  modals: HTMLElement[];
   toasts: Toast[];
 }
 
@@ -120,13 +124,23 @@ const NO_TREE = {
 
 export async function boot() {
   const { file, updatedFrom, ...start } = await api.start();
-  set({ ...start, ...NO_TREE, dialog: null, prompt: null, toasts: [] });
+  set({
+    ...start,
+    ...NO_TREE,
+    copyError: "",
+    dialog: null,
+    prompt: null,
+    modals: [],
+    toasts: [],
+  });
   api.on("update", (update) => set({ update }));
   api.on("file", (opened) => void receive(opened));
   api.on("calendar", async (id) => {
     if (state.tree?.id !== id) await openTree(id);
     set({ tab: "calendar", dialog: null });
   });
+  void copyOut();
+  setInterval(() => void copyOut(), 3_600_000);
   if (updatedFrom) toast(`Đã cập nhật lên bản ${start.version}.`);
   if (file) await receive(file);
   else if (start.library.some((x) => x.id === start.settings.lastTree))
@@ -359,6 +373,16 @@ export const exportPack = (id: string, name: string) =>
 export async function saveSettings(patch: Partial<Settings>) {
   set({ settings: { ...state.settings, ...patch } });
   await attempt(() => api.saveSettings(patch));
+}
+/** Chép ra thư mục sao lưu. Hỏng thì báo một lần, không nhắc lại mỗi giờ. */
+export async function copyOut() {
+  const before = state.copyError;
+  const copyError = await api.copyOut().then(
+    () => "",
+    (error: Error) => error.message,
+  );
+  set({ copyError });
+  if (copyError && copyError !== before) toast(copyError, { tone: "error" });
 }
 export const setView = (patch: Partial<ViewOptions>) =>
   saveSettings({ view: { ...state.settings.view, ...patch } });

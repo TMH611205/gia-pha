@@ -3,6 +3,8 @@ import type { Tree } from "../core/types.ts";
 
 /** Cách xem phả đồ, nhớ giữa các lần mở. */
 export interface ViewOptions {
+  /** Kiểu cổ truyền: giấy cổ, hoành phi chạm rồng, thẻ đứng như bài vị. */
+  antique: boolean;
   horizontal: boolean;
   spouses: boolean;
   daughters: boolean;
@@ -67,6 +69,8 @@ export interface Api {
   load(id: string): Promise<{ tree: Tree; restoredFrom?: string }>;
   save(tree: Tree): Promise<void>;
   trash(id: string): Promise<void>;
+  /** Chép các phả mới sửa ra thư mục sao lưu, nếu đã chọn. */
+  copyOut(): Promise<void>;
   backups(id: string): Promise<Backup[]>;
   loadBackup(id: string, name: string): Promise<Tree>;
   importPack(bytes: Uint8Array, replace: boolean): Promise<string>;
@@ -78,7 +82,8 @@ export interface Api {
   /** Hỏi nơi lưu; chỉ những đường dẫn đã chọn ở đây mới được ghi và mở. */
   saveAs(name: string): Promise<string | null>;
   write(path: string, data: Uint8Array | string): Promise<void>;
-  writePdf(path: string, html: string): Promise<void>;
+  /** In một trang HTML tĩnh ra PDF, trả về nội dung tệp. */
+  pdf(html: string): Promise<Uint8Array>;
   open(path: string): Promise<void>;
   reveal(path: string): Promise<void>;
   openData(): Promise<void>;
@@ -106,6 +111,7 @@ export const METHODS = [
   "load",
   "save",
   "trash",
+  "copyOut",
   "backups",
   "loadBackup",
   "importPack",
@@ -116,7 +122,7 @@ export const METHODS = [
   "pickFolder",
   "saveAs",
   "write",
-  "writePdf",
+  "pdf",
   "open",
   "reveal",
   "openData",

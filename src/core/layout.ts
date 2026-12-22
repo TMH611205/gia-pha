@@ -13,6 +13,10 @@ export interface LayoutOptions {
   daughters: boolean;
   maxDepth: number;
   collapsed: ReadonlySet<string>;
+  /** Giãn khoảng cách giữa các đời bao nhiêu lần. */
+  gap?: number;
+  /** Giãn khoảng cách giữa anh em, giữa các nhánh bao nhiêu lần. */
+  air?: number;
 }
 export interface LayoutNode {
   key: string;
@@ -55,6 +59,7 @@ interface Unit {
 const MATE_GAP = 14;
 const SIBLING_GAP = 18;
 const FAMILY_GAP = 34;
+export const ROW_GAP = 62;
 
 export function layout(tree: Tree, options: LayoutOptions): Layout {
   const { card, horizontal, mode, collapsed, maxDepth } = options;
@@ -62,8 +67,9 @@ export function layout(tree: Tree, options: LayoutOptions): Layout {
   const up = mode === "ancestors";
   const breadth = horizontal ? card.h : card.w;
   const length = horizontal ? card.w : card.h;
-  const step = length + (horizontal ? 64 : 62);
+  const step = length + ROW_GAP * (options.gap ?? 1);
   const pitch = breadth + MATE_GAP;
+  const air = options.air ?? 1;
   const expanded = new Set<string>();
 
   const build = (person: Person, depth: number): Unit => {
@@ -127,7 +133,7 @@ export function layout(tree: Tree, options: LayoutOptions): Layout {
         kid.b = -Infinity;
         for (let d = 0; d < Math.min(right.length, edge.left.length); d++) {
           const gap = d > 0 || firsts.has(kid) ? FAMILY_GAP : SIBLING_GAP;
-          kid.b = Math.max(kid.b, right[d] - edge.left[d] + gap);
+          kid.b = Math.max(kid.b, right[d] - edge.left[d] + gap * air);
         }
       }
       edge.left.forEach((l, d) => {

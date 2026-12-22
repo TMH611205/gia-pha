@@ -13,7 +13,6 @@ import {
   screen,
   shell,
 } from "electron";
-import { fileName } from "../core/gedcom.ts";
 import { BAR_HEIGHT, METHODS } from "../shared/api.ts";
 import type { Api, Events, OpenedFile } from "../shared/api.ts";
 import { openLibrary, writeSafely } from "./library.ts";
@@ -91,15 +90,18 @@ function main() {
     },
     library: library.list,
     load: library.load,
-    async save(tree) {
-      await library.save(tree);
-      touched.add(tree.id);
-    },
+    save: library.save,
     async trash(id) {
       await library.flush();
       await shell.trashItem(library.dir(id));
-      touched.delete(id);
     },
+    copyOut: () =>
+      copyOut().catch((error) => {
+        console.error("backup:", error);
+        throw new Error(
+          `Chưa chép được phả sang ${settings.get().backupDir}. Hãy cắm lại ổ đĩa hoặc chọn thư mục khác trong Cài đặt.`,
+        );
+      }),
     backups: library.backups,
     loadBackup: library.loadBackup,
     importPack: library.importPack,
@@ -141,9 +143,15 @@ function main() {
       granted.add(filePath);
       return filePath;
     },
-    write: (path, content) => writeFile(allowed(path), content),
-    writePdf: async (path, html) =>
-      writeFile(allowed(path), await printPdf(html)),
+    write: (path, content) =>
+      writeFile(allowed(path), content).catch((error) => {
+        // Excel và phần mềm đọc PDF giữ chặt tệp đang mở.
+        if (error.code !== "EBUSY") throw error;
+        throw new Error(
+          `Tệp ${basename(path)} đang mở ở phần mềm khác. Hãy đóng nó rồi lưu lại.`,
+        );
+      }),
+    pdf: printPdf,
     async open(path) {
       const error = await shell.openPath(allowed(path));
       if (error) throw new Error("Máy chưa có phần mềm mở được tệp này.");
@@ -163,17 +171,15 @@ function main() {
       return (api[method] as (...args: unknown[]) => unknown)(...args);
     });
 
-  /** Các phả đã sửa từ lần chép ra thư mục sao lưu gần nhất. */
-  const touched = new Set<string>();
-  const copyOut = async () => {
-    const { backupDir } = settings.get();
-    if (!backupDir) return;
-    for (const id of touched) {
-      const { tree } = await library.load(id);
-      const name = `${fileName(tree.name)}-${id.slice(0, 8)}.giapha`;
-      await writeSafely(join(backupDir, name), await library.readPack(id));
-      touched.delete(id);
-    }
+  let copying: Promise<unknown> = Promise.resolve();
+  /** Chép phả ra thư mục sao lưu, xong lượt trước mới tới lượt sau. */
+  const copyOut = () => {
+    const job = copying.then(async () => {
+      const { backupDir } = settings.get();
+      if (backupDir) await library.copyTo(backupDir);
+    });
+    copying = job.catch(() => {});
+    return job;
   };
   /** Ghi nốt mọi thứ trước khi thoát. */
   const finish = async () => {
@@ -181,12 +187,14 @@ function main() {
     await copyOut().catch((error) => console.error("backup:", error));
     await settings.flush();
   };
-  setInterval(() => copyOut().catch(() => {}), HOURS);
 
   app.on("before-quit", (event) => {
     if (finished) return;
     event.preventDefault();
+    const closing = win;
     void finish().finally(() => {
+      // Ổ mạng chậm thì chép lâu, người dùng có thể đã mở lại phần mềm.
+      if (win && win !== closing) return;
       finished = true;
       app.quit();
     });
@@ -374,12 +382,16 @@ async function printPdf(html: string): Promise<Uint8Array> {
     const file = join(folder, "in.html");
     await writeFile(file, html);
     await page.loadFile(file);
+    // Số trang nằm ngoài nội dung nên phông của nó không tự nạp: nạp hết mọi phông.
     await page.webContents.executeJavaScript(
-      "document.fonts.ready.then(() => Promise.all([...document.images].map((i) => i.decode().catch(() => {})))).then(() => 0)",
+      "Promise.all([...[...document.fonts].map((f) => f.load()), ...[...document.images].map((i) => i.decode().catch(() => {}))]).then(() => 0)",
     );
     return await page.webContents.printToPDF({
       preferCSSPageSize: true,
       printBackground: true,
+      // Mục lục bấm được ở cột bên của phần mềm đọc PDF.
+      generateTaggedPDF: true,
+      generateDocumentOutline: true,
     });
   } finally {
     page.destroy();

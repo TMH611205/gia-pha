@@ -8,6 +8,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   dateError,
   isDeceased,
@@ -21,7 +22,7 @@ import {
 import { canChi } from "../../core/lunar.ts";
 import { fold, relations } from "../../core/relations.ts";
 import type { PDate, Person, Tree } from "../../core/types.ts";
-import { dismiss, useStore, useTree } from "./store.ts";
+import { dismiss, getState, set, useStore, useTree } from "./store.ts";
 
 const darkQuery = matchMedia("(prefers-color-scheme: dark)");
 export const useDark = () =>
@@ -74,7 +75,12 @@ export function Modal(props: {
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
-  useEffect(() => dialog.current!.showModal(), []);
+  useEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    set({ modals: [...getState().modals, el] });
+    return () => set({ modals: getState().modals.filter((m) => m !== el) });
+  }, []);
   return (
     <dialog
       ref={dialog}
@@ -328,7 +334,14 @@ export function findPeople(
     .filter(accept)
     .filter((p) => {
       const text = ` ${fold(
-        [p.name, p.taboo, p.courtesy, p.pseudonym, p.posthumous].join(" "),
+        [
+          p.name,
+          p.hanNom,
+          p.taboo,
+          p.courtesy,
+          p.pseudonym,
+          p.posthumous,
+        ].join(" "),
       )} `;
       rank.set(
         p.id,
@@ -494,13 +507,16 @@ export function PersonPicker(props: {
 
 export function Toasts() {
   const toasts = useStore((s) => s.toasts);
+  // Hộp thoại đang mở thì mọi thứ ngoài nó đều trơ, dòng báo nằm trong đó mới bấm được.
+  const host = useStore((s) => s.modals.at(-1)) ?? document.body;
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // Hiện lại để luôn nằm trên hộp thoại vừa mở.
     box.current?.hidePopover();
-    if (toasts.length) box.current?.showPopover();
-  }, [toasts]);
-  return (
+    // Hộp thoại chứa nó vừa bị gỡ thì thôi, `host` sẽ đổi ngay sau đó.
+    if (toasts.length && box.current?.isConnected) box.current.showPopover();
+  }, [toasts, host]);
+  return createPortal(
     <div className="toasts" popover="manual" ref={box} role="status">
       {toasts.map((t) => (
         <div key={t.id} className={`toast ${t.tone ?? ""}`}>
@@ -527,6 +543,7 @@ export function Toasts() {
           )}
         </div>
       ))}
-    </div>
+    </div>,
+    host,
   );
 }

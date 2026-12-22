@@ -28,11 +28,14 @@ const MAX_SIDE = 5000;
 /** Hai tờ kề nhau in trùng một dải để dán. */
 export const OVERLAP = 8;
 
-export function sheets(
+/** Hai cách đặt giấy, đứng và ngang. */
+export function bothWays(
   box: { w: number; h: number },
   paper: Paper,
   across = 1,
-): Sheets {
+  /** Cây nhỏ thì chữ chỉ phóng tới mức này. */
+  most = 0.6,
+): Sheets[] {
   if (paper === "fit") {
     const margin = 15;
     const scale = Math.min(
@@ -40,11 +43,13 @@ export function sheets(
       (MAX_SIDE - margin * 2) / Math.max(box.w, box.h),
     );
     const side = (n: number) => Math.ceil(n * scale + margin * 2);
-    return { w: side(box.w), h: side(box.h), margin, scale, cols: 1, rows: 1 };
+    return [
+      { w: side(box.w), h: side(box.h), margin, scale, cols: 1, rows: 1 },
+    ];
   }
   const [short, long] = PAPERS[paper];
   const margin = across > 1 ? 8 : 10;
-  const options = [
+  return [
     [short, long],
     [long, short],
   ].map(([w, h]): Sheets => {
@@ -55,11 +60,11 @@ export function sheets(
         w,
         h,
         margin,
-        scale: Math.min(iw / box.w, ih / box.h, 0.6),
+        scale: Math.min(iw / box.w, ih / box.h, most),
         cols: 1,
         rows: 1,
       };
-    const scale = Math.min(wide / box.w, 0.6);
+    const scale = Math.min(wide / box.w, most);
     const count = (size: number, inner: number) =>
       Math.max(
         1,
@@ -74,13 +79,20 @@ export function sheets(
       rows: count(box.h, ih),
     };
   });
-  // Một tờ thì chọn chiều cho hình to hơn; ghép nhiều tờ thì chọn chiều đỡ tốn giấy.
-  return across === 1
-    ? options.reduce((a, b) => (b.scale > a.scale ? b : a))
-    : options.reduce((a, b) =>
-        b.scale / (b.cols * b.rows) > a.scale / (a.cols * a.rows) ? b : a,
-      );
 }
+
+/** Một tờ thì chiều nào hình to hơn là lợi hơn; ghép nhiều tờ thì tính cả số giấy tốn. */
+export const worth = (s: Sheets) => s.scale / (s.cols * s.rows);
+
+export const sheets = (...args: Parameters<typeof bothWays>): Sheets =>
+  bothWays(...args).reduce((a, b) => (worth(b) > worth(a) ? b : a));
+
+/** Phần in được của cả tấm sau khi ghép các tờ. */
+export const printable = (s: Sheets) => {
+  const side = (size: number, count: number) =>
+    size - s.margin * 2 + (count - 1) * (size - s.margin * 2 - OVERLAP);
+  return { w: side(s.w, s.cols), h: side(s.h, s.rows) };
+};
 
 /** Cỡ chữ (pt) của tên người trên giấy. */
 export const namePoints = (scale: number) => (13 * scale) / 0.3528;

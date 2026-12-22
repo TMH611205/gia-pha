@@ -20,6 +20,7 @@ const ROWS: Row[] = [
     "1838",
     "10/2/1901 ÂL",
     {
+      hanNom: "黎光道",
       taboo: "Đạo",
       courtesy: "Minh Đức",
       posthumous: "Phúc Hậu",
@@ -43,6 +44,7 @@ const ROWS: Row[] = [
     "1862",
     "15/11/1928 ÂL",
     {
+      hanNom: "黎光凱",
       order: 1,
       branch: "Chi trưởng",
       job: "Lý trưởng",
@@ -57,6 +59,7 @@ const ROWS: Row[] = [
     "1866",
     "6/6/1932 ÂL",
     {
+      hanNom: "黎光俊",
       order: 2,
       branch: "Chi hai",
       job: "Thầy thuốc",

@@ -48,8 +48,8 @@ import {
 
 const GROUPS: { title: string; fields: TextField[] }[] = [
   {
-    title: "Tên húy, tên tự, tên hiệu, tên thụy",
-    fields: ["taboo", "courtesy", "pseudonym", "posthumous"],
+    title: "Tên chữ Hán Nôm, tên húy, tên tự, tên hiệu, tên thụy",
+    fields: ["hanNom", "taboo", "courtesy", "pseudonym", "posthumous"],
   },
   {
     title: "Nghề nghiệp, học vấn, công đức",
@@ -199,6 +199,7 @@ export function PersonForm(props: Extract<Dialog, { kind: "person" }>) {
       death: gone ? cleanDate(draft.death) : undefined,
       deceased: gone || undefined,
       burial: gone ? draft.burial : undefined,
+      grave: gone ? draft.grave : undefined,
     };
     if (!clean.name) return "Hãy nhập họ và tên.";
     const wrong = dateError(clean.birth) ?? dateError(clean.death);
@@ -352,6 +353,7 @@ export function PersonForm(props: Extract<Dialog, { kind: "person" }>) {
                     onChange={(death) => put({ death })}
                   />
                   <TextInput field="burial" draft={draft} put={put} />
+                  <GravePhoto file={draft.grave} put={put} />
                 </>
               )}
               {link?.as !== "spouse" &&
@@ -677,6 +679,56 @@ function Photos(props: {
           </button>
         </div>
       ))}
+    </div>
+  );
+}
+
+function GravePhoto(props: {
+  file?: string;
+  put: (patch: Partial<Person>) => void;
+}) {
+  const { file, put } = props;
+  const tree = useTree();
+  const input = useRef<HTMLInputElement>(null);
+  const pick = (picked?: File) =>
+    picked &&
+    attempt(async () =>
+      put({ grave: await api.addPhoto(tree.id, await toJpeg(picked)) }),
+    );
+  return (
+    <div className="field">
+      <span>Ảnh phần mộ</span>
+      <div className="row grave">
+        {file && <img src={photoUrl(tree.id, file)} alt="Ảnh phần mộ" />}
+        <button
+          type="button"
+          className="btn small"
+          onClick={() => input.current?.click()}
+        >
+          <ImagePlus /> {file ? "Đổi ảnh mộ" : "Thêm ảnh mộ"}
+        </button>
+        {file && (
+          <button
+            type="button"
+            className="icon"
+            aria-label="Bỏ ảnh mộ"
+            title="Bỏ ảnh mộ"
+            onClick={() => put({ grave: undefined })}
+          >
+            <Trash2 />
+          </button>
+        )}
+        <input
+          ref={input}
+          type="file"
+          accept="image/*"
+          hidden
+          onChange={(e) => {
+            void pick(e.target.files?.[0]);
+            e.target.value = "";
+          }}
+        />
+      </div>
     </div>
   );
 }

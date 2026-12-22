@@ -51,8 +51,8 @@ const typing = (target: EventTarget | null) =>
     /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
 
 function onShortcut(e: KeyboardEvent) {
-  const { tree, dialog, prompt } = getState();
-  if (!e.ctrlKey || e.altKey || !tree || dialog || prompt) return;
+  const { tree, modals } = getState();
+  if (!e.ctrlKey || e.altKey || !tree || modals.length) return;
   const key = e.key.toLowerCase();
   if (key === "f") set({ dialog: { kind: "search" } });
   else if (typing(e.target)) return;
@@ -71,7 +71,7 @@ export function App() {
     const drop = async (e: DragEvent) => {
       e.preventDefault();
       const file = e.dataTransfer?.files[0];
-      if (!file || getState().dialog || getState().prompt) return;
+      if (!file || getState().modals.length) return;
       await receive({
         name: file.name,
         bytes: new Uint8Array(await file.arrayBuffer()),

@@ -8,9 +8,12 @@ import {
   readFile,
   rename,
   rm,
+  stat,
+  utimes,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fileName } from "../core/gedcom.ts";
 import { pack, photoFiles, unpack } from "../core/pack.ts";
 import { relations } from "../core/relations.ts";
 import type { Tree } from "../core/types.ts";
@@ -171,6 +174,33 @@ export function openLibrary(root: string) {
       return found
         .filter((x) => x !== null)
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    },
+
+    /**
+     * Chép mỗi phả thành một tệp .giapha trong `folder`, trừ phả có bản chép
+     * còn mới. Một phả lỗi thì vẫn chép tiếp các phả khác rồi mới báo.
+     */
+    async copyTo(folder: string) {
+      let failure: unknown;
+      for (const id of (await readdir(root).catch(() => [])).filter(isId))
+        try {
+          const source = await stat(treePath(id)).catch(() => null);
+          const tree = await readTree(treePath(id)).catch(() => null);
+          // Tệp phả hỏng thì không ghi đè, bản chép cũ có thể còn tốt.
+          if (!source || !tree) continue;
+          const target = join(
+            folder,
+            `${fileName(tree.name)}-${id.slice(0, 8)}.giapha`,
+          );
+          const copied = await stat(target).catch(() => null);
+          if (copied && copied.mtime >= source.mtime) continue;
+          await writeSafely(target, await readPack(id));
+          // Lấy giờ của bản gốc, để sửa phả trong lúc đang chép thì lần sau vẫn chép lại.
+          await utimes(target, source.mtime, source.mtime).catch(() => {});
+        } catch (error) {
+          failure ??= error;
+        }
+      if (failure) throw failure;
     },
 
     async backups(id: string): Promise<Backup[]> {

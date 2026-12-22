@@ -54,8 +54,9 @@ export function unpack(bytes: Uint8Array): Pack {
 /** Các ảnh mà phả đang dùng. */
 export const photoFiles = (tree: Tree) => [
   ...new Set(
-    Object.values(tree.people)
-      .flatMap((p) => p.photos ?? [])
-      .map((p) => p.file),
+    Object.values(tree.people).flatMap((p) => [
+      ...(p.photos ?? []).map((x) => x.file),
+      ...(p.grave ? [p.grave] : []),
+    ]),
   ),
 ];

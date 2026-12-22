@@ -18,7 +18,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test \"src/core/*.test.ts\"",
     "test:app": "node --test e2e/app.test.ts",
-    "dist": "npm run build && electron-builder --win --publish never",
+    "dist": "npm run build && electron-builder --win --publish never && node -e \"fs.copyFileSync('dist/GiaPha-Setup.exe', 'Gia Phả.exe')\"",
     "postversion": "git push --follow-tags"
   },
   "dependencies": {
@@ -35,6 +35,7 @@
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "lucide-react": "^1.94.0",
+    "pdfjs-dist": "^5.4.530",
     "playwright-core": "^1.66.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

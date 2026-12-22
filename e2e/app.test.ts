@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
+import { closeSync, openSync } from "node:fs";
 import {
   mkdir,
   mkdtemp,
@@ -29,12 +30,20 @@ const command: string = exe ?? createRequire(import.meta.url)("electron");
 const args = (data: string) => [
   ...(exe ? [] : [join(import.meta.dirname, "..")]),
   `--user-data-dir=${data}`,
+  // Cửa sổ khác che lên thì trang sách vẫn được vẽ.
+  "--disable-features=CalculateNativeWinOcclusion",
 ];
 
-/** Ảnh PNG 1×1. */
-const PHOTO = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-  "base64",
+/** Hai ảnh PNG 1×1 khác màu. */
+const [PORTRAIT, GRAVE] = ["mNk+M9QDwADhgGAWjR9aw", "mNkYPhfDwAChwGA60e6kg"].map(
+  (pixel) => ({
+    name: "anh.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      `iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42${pixel}AAAABJRU5ErkJggg==`,
+      "base64",
+    ),
+  }),
 );
 
 const running: ChildProcess[] = [];
@@ -116,6 +125,8 @@ const readTree = async (data: string, id: string): Promise<Tree> =>
   parseTree(
     JSON.parse(await readFile(join(data, "library", id, "tree.json"), "utf8")),
   );
+const pages = (pdf: Buffer) =>
+  pdf.toString("latin1").split("/Type /Page\n").length - 1;
 const names = (tree: Tree) =>
   Object.values(tree.people)
     .map((p) => p.name)
@@ -131,10 +142,13 @@ test("lập phả, thêm người thân, hoàn tác, xóa, mở lại vẫn còn
 
   await ui.button("Thêm người đầu tiên").click();
   await ui.page.keyboard.type("Nguyễn Văn Tổ");
-  await ui.page
-    .locator("input[type=file]")
-    .setInputFiles({ name: "to.png", mimeType: "image/png", buffer: PHOTO });
+  await ui.page.locator("input[type=file]").setInputFiles(PORTRAIT);
   await ui.page.locator(".photo-row").waitFor();
+  await ui.page.getByText("Đã mất", { exact: true }).click();
+  await ui.page.locator(".grave input[type=file]").setInputFiles(GRAVE);
+  await ui.page.locator(".grave img").waitFor();
+  await ui.page.getByText("Tên chữ Hán Nôm, tên húy").click();
+  await ui.page.getByLabel("Tên chữ Hán Nôm").fill("阮文祖");
   await ui.button("Lưu").click();
   await ui.button("Vợ").click();
   await ui.page.keyboard.type("Trần Thị Mẫu");
@@ -169,18 +183,22 @@ test("lập phả, thêm người thân, hoàn tác, xóa, mở lại vẫn còn
   const child = Object.values(tree.people).find((p) => p.name.endsWith("An"))!;
   assert.equal(tree.people[child.father!].name, "Nguyễn Văn Tổ");
   assert.equal(tree.people[child.mother!].name, "Trần Thị Mẫu");
+  assert.equal(tree.people[child.father!].hanNom, "阮文祖");
 
   // Thoát phần mềm thì thư mục sao lưu có đủ phả và ảnh.
   const [copy] = await readdir(drive);
   assert.match(copy, /\.giapha$/);
   const packed = unpack(await readFile(join(drive, copy)));
   assert.deepEqual(packed.tree, tree);
-  assert.equal(packed.photos.length, 1);
+  assert.equal(packed.photos.length, 2);
 
+  // Bản chép bị xóa thì lần mở sau chép lại, dù không sửa gì.
+  await rm(join(drive, copy));
   ui = await open(data);
   await ui.node("Nguyễn Văn Tổ").waitFor();
   assert.equal(await ui.nodes.count(), 3);
   await ui.quit();
+  assert.deepEqual(await readdir(drive), [copy]);
 });
 
 test("xuất mọi loại tệp, nhập lại không mất dữ liệu", async () => {
@@ -198,14 +216,27 @@ test("xuất mọi loại tệp, nhập lại không mất dữ liệu", async (
   const start = (bytes: Buffer, size = 4) => bytes.toString("latin1", 0, size);
   assert.equal(start(await save("Lưu PDF", "do.pdf")), "%PDF");
   assert.equal(start(await save("Lưu PDF", "sach.pdf", 1)), "%PDF");
-  assert.equal(start(await save("Lưu ảnh PNG", "do.png")), "\x89PNG");
+  assert.equal(start(await save("Lưu ảnh JPG", "do.jpg"), 3), "\xff\xd8\xff");
   const svg = (await save("Lưu SVG", "do.svg")).toString();
   for (const { name } of Object.values(tree.people))
     assert.ok(svg.includes(name.split(" ").pop()!), name);
+  const pick = (nth: number, value: string) =>
+    ui.page.locator(".print select").nth(nth).selectOption(value);
+  await pick(0, "A4");
+  assert.equal(pages(await save("Lưu PDF", "mot-to.pdf")), 1);
+  await pick(1, "3");
+  assert.ok(pages(await save("Lưu PDF", "ghep.pdf")) >= 3);
+  await ui.page.getByText("Giản dị", { exact: true }).click();
+  assert.equal(start(await save("Lưu ảnh PNG", "do.png")), "\x89PNG");
   const ics = (await save("Lưu lịch", "gio.ics")).toString();
   assert.match(ics, /^BEGIN:VCALENDAR\r\n/);
   assert.match(ics, /SUMMARY:Giỗ Lê Quang Đạo/);
   await save("Lưu Excel", "mau.xlsx");
+  // Mở tệp ở chế độ độc chiếm (cờ UV_FS_O_EXLOCK), như Excel giữ tệp đang mở.
+  const held = openSync(join(out, "mau.xlsx"), 0x10000000);
+  await ui.button("Lưu Excel").click();
+  await ui.toast("Tệp mau.xlsx đang mở ở phần mềm khác.");
+  closeSync(held);
   await save("Lưu GEDCOM", "mau.ged");
   await save("Lưu .giapha", "mau.giapha");
 
@@ -259,6 +290,46 @@ test("xuất mọi loại tệp, nhập lại không mất dữ liệu", async (
   await ui.button("Chuyển vào Thùng rác").click();
   await ui.button(`Mở ${twin.name}`).waitFor({ state: "detached" });
   assert.ok(!(await ids(data)).includes(twin.id));
+  await ui.quit();
+});
+
+test("xem cả cuốn sách, lưu bản điện thoại", async () => {
+  const data = await folder();
+  const out = await folder();
+  const ui = await open(data);
+  await ui.button("Xem phả mẫu").click();
+  await ui.nodes.first().waitFor();
+  const [id] = await ids(data);
+  const tree = await readTree(data, id);
+
+  await ui.tab("In và xuất");
+  await ui.button("Xem cả cuốn").click();
+  const view = ui.page.locator(".book-view");
+  const sheets = view.getByRole("button", { name: /^Trang \d+$/ });
+  await sheets.first().locator("canvas").waitFor();
+  await sheets.nth(1).click();
+  await ui.button("Bày cả cuốn").click();
+  const book = await ui.saveTo(
+    view.getByRole("button", { name: "Lưu PDF" }),
+    join(out, "sach.pdf"),
+  );
+  // Đang mở hộp thoại: dòng báo vẫn bấm được, phím tắt cho màn hình phía sau thì chờ.
+  await ui.page.keyboard.press("Control+2");
+  const saved = ui.page.locator(".toast", { hasText: "Đã lưu sach.pdf" });
+  await saved.getByRole("button", { name: "Đóng thông báo" }).click();
+  await saved.waitFor({ state: "detached" });
+  assert.ok((await sheets.count()) > 10);
+  assert.equal(await sheets.count(), pages(book));
+  await ui.page.keyboard.press("Escape");
+  await view.waitFor({ state: "detached" });
+
+  const phone = await ui.saveTo(
+    ui.button("Lưu bản điện thoại"),
+    join(out, "dt.html"),
+  );
+  assert.match(phone.toString(), /^<!doctype html>.*@font-face/s);
+  for (const { name } of Object.values(tree.people))
+    assert.ok(phone.includes(name), name);
   await ui.quit();
 });
 

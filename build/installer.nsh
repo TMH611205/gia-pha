@@ -10,3 +10,23 @@
   LangString x64WinRequired 1066 "Phần mềm cần Windows 64-bit."
   LangString win7Required 1066 "Phần mềm cần Windows 10 trở lên."
 !macroend
+
+; Lúc dựng bản này, giờ UTC: năm, ngày thứ mấy trong năm, giờ, phút. Số lớn hơn là bản mới hơn.
+!define /utcdate BUILD_STAMP "%y%j%H%M"
+
+; Máy đã có đúng bản này hoặc bản mới hơn thì bấm vào tệp là mở luôn, khỏi cài lại.
+!macro customInit
+  ${IfNot} ${Silent}
+  ${AndIfNot} ${isUpdated}
+    ReadRegDWORD $0 HKCU "${INSTALL_REGISTRY_KEY}" BuildStamp
+    ${If} $0 >= ${BUILD_STAMP}
+    ${AndIf} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+      ${StdUtils.ExecShellAsUser} $0 "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "open" ""
+      !insertmacro quitSuccess
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+!macro customInstall
+  WriteRegDWORD HKCU "${INSTALL_REGISTRY_KEY}" BuildStamp ${BUILD_STAMP}
+!macroend
