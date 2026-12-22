@@ -1,0 +1,46 @@
+{
+  "name": "gia-pha",
+  "productName": "Gia Phả",
+  "version": "0.9.0",
+  "private": true,
+  "type": "module",
+  "description": "Phần mềm lập và quản lý gia phả dòng họ",
+  "author": "TMH611205",
+  "homepage": "https://github.com/TMH611205/gia-pha",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TMH611205/gia-pha.git"
+  },
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"src/core/*.test.ts\"",
+    "test:app": "node --test e2e/app.test.ts",
+    "dist": "npm run build && electron-builder --win --publish never",
+    "postversion": "git push --follow-tags"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "@fontsource-variable/phudu": "^5.3.1",
+    "@fontsource/be-vietnam-pro": "^5.3.1",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "lucide-react": "^1.94.0",
+    "playwright-core": "^1.66.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "read-excel-file": "^9.3.31",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "write-excel-file": "^4.1.21"
+  }
+}

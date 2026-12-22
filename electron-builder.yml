@@ -1,0 +1,30 @@
+appId: com.tmh611205.giapha
+productName: Gia Phả
+copyright: TMH611205
+files:
+  - out/**
+extraResources:
+  - from: out/renderer/licenses.md
+    to: licenses.md
+electronLanguages: [vi, en-US]
+fileAssociations:
+  - ext: giapha
+    name: Tệp gia phả
+    description: Tệp gia phả
+win:
+  target: nsis
+  executableName: GiaPha
+  icon: build/icon.ico
+nsis:
+  # Bấm đúp là cài và mở luôn, không hỏi gì, không cần quyền quản trị.
+  oneClick: true
+  perMachine: false
+  # Tên cố định để đường dẫn tải bản mới nhất không đổi giữa các lần phát hành.
+  artifactName: GiaPha-Setup.${ext}
+  installerLanguages: [vi_VN]
+  include: build/installer.nsh
+  deleteAppDataOnUninstall: false
+publish:
+  provider: github
+  owner: TMH611205
+  repo: gia-pha

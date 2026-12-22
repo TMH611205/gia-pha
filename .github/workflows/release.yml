@@ -1,0 +1,41 @@
+# Đẩy thẻ v1.2.3 (hoặc tạo bản phát hành trên trang GitHub) là có bộ cài mới,
+# các máy đã cài sẽ tự cập nhật.
+name: Phát hành
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # Số phiên bản luôn theo tên thẻ, kể cả khi package.json chưa đổi.
+      # --ignore-scripts: không chạy "postversion", ở đây không có gì để đẩy.
+      - run: npm version $env:GITHUB_REF_NAME --no-git-tag-version --allow-same-version --ignore-scripts
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run dist
+      - name: Chạy thử bản đã đóng gói
+        run: npm run test:app
+        env:
+          GIAPHA_EXE: dist\win-unpacked\GiaPha.exe
+      - name: Đưa lên trang phát hành
+        shell: bash
+        run: |
+          files="dist/GiaPha-Setup.exe dist/GiaPha-Setup.exe.blockmap dist/latest.yml"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" $files --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" $files --verify-tag --generate-notes \
+              --notes "Tải GiaPha-Setup.exe ở mục Assets bên dưới rồi bấm đúp để cài. Máy đã cài sẽ tự cập nhật."
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
