@@ -11,6 +11,8 @@ import { toIcs } from "../../core/ics.ts";
 import { photoFiles } from "../../core/pack.ts";
 import {
   bothWays,
+  CLEAR,
+  namePoints,
   OVERLAP,
   printable,
   sheets,
@@ -21,12 +23,21 @@ import type { Paper, Sheets } from "../../core/paper.ts";
 import { SIGN } from "../../core/poster.ts";
 import type { Box, Poster } from "../../core/poster.ts";
 import { fromRows, HEADERS, toRows } from "../../core/sheet.ts";
+import { split } from "../../core/split.ts";
+import type { Page } from "../../core/split.ts";
 import type { Tree } from "../../core/types.ts";
 import { ART } from "./art.ts";
 import { pageNumbers } from "./BookView.tsx";
 import { AltarDrawing, Bands, Drawing, PAPER, Sign } from "./Drawing.tsx";
 import { DISPLAY_FONT, FONT_CSS, TEXT_FONT } from "./fonts.ts";
-import { Foot, PosterDrawing, posterFor } from "./Poster.tsx";
+import {
+  Foot,
+  Lines,
+  linesHeight,
+  pageLines,
+  PosterDrawing,
+  posterFor,
+} from "./Poster.tsx";
 import {
   api,
   ask,
@@ -211,23 +222,38 @@ export function layPrint(view: TreePlan, paper: Paper, across: number): Print {
     .reduce((a, b) => (worth(b.sheets) > worth(a.sheets) ? b : a));
 }
 
+/** Mỗi nhánh một tờ, tách tới khi tên trên tờ nào cũng đọc rõ. Cả cây vừa một tờ thì thôi. */
+export function layBranches(view: TreePlan, paper: Paper): Print[] {
+  const lay = (page: Page) => layPrint(view.only(page), paper, 1);
+  const clear = (page: Page) => namePoints(lay(page).sheets.scale) >= CLEAR;
+  const pages = split(view.plan, clear);
+  return pages.length > 1 ? pages.map(lay) : [layPrint(view, paper, 1)];
+}
+
 const PAD = 40;
 const LANE = 74;
 
 /** Cây một hai người vẫn đủ rộng để đọc được chú giải. */
 const LEAST = 520;
 
-/** Khung bản in giản dị: phần cây đang xem, chừa chỗ cho nhãn đời và chú giải. */
-function printBox({ box, plan, horizontal }: TreePlan): Box {
+/** Tờ tách nhánh kiểu giản dị có tên nhánh ở đầu tờ, trừ tờ đã có hoành phi. */
+const heading = (view: TreePlan) =>
+  view.page && !view.altar ? pageLines(view) : [];
+
+/** Khung bản in giản dị: phần cây đang xem, chừa chỗ cho tên nhánh, nhãn đời và chú giải. */
+function printBox(view: TreePlan): Box {
+  const { box, plan, horizontal } = view;
   const labels = plan.rows.length > 1;
+  const lines = heading(view);
+  const head = (lines.length && linesHeight(lines)) + (horizontal ? 28 : 0);
   const left = labels && !horizontal ? LANE : 0;
   const inner = box.w + PAD * 2 + left;
   const w = Math.max(inner, LEAST);
   return {
     x: box.x - PAD - left - (w - inner) / 2,
-    y: box.y - PAD - (horizontal ? 28 : 0),
+    y: box.y - PAD - head,
     w,
-    h: box.h + PAD * 2 + 60 + (horizontal ? 28 : 0),
+    h: box.h + PAD * 2 + 60 + head,
   };
 }
 
@@ -277,6 +303,13 @@ export function PrintDrawing({
           </text>
         ))}
       {altar && <AltarDrawing altar={altar} palette={PAPER} />}
+      <Lines
+        lines={heading(view)}
+        cx={frame.x + frame.w / 2}
+        y={frame.y}
+        room={frame.w - 40}
+        scale={1}
+      />
       <Drawing
         {...view}
         palette={PAPER}
@@ -337,8 +370,12 @@ async function withoutWebp(markup: string) {
   return markup;
 }
 
+/** Tên tệp của một hình, tách nhánh thì thêm số tờ. */
+const drawingName = ({ view: { tree, page } }: Print) =>
+  `pha-do-${fileName(tree.name)}${page ? `-to-${page.no}` : ""}`;
+
 export const exportSvg = (print: Print) =>
-  saveFile(`pha-do-${fileName(print.view.tree.name)}.svg`, async (path) =>
+  saveFile(`${drawingName(print)}.svg`, async (path) =>
     api.write(
       path,
       svgFile(await withoutWebp(await drawingMarkup(print)), print),
@@ -388,8 +425,7 @@ export const imageType = ({ poster }: Print) => (poster ? "jpg" : "png");
 
 export const exportImage = (print: Print) => {
   const type = imageType(print);
-  const name = `pha-do-${fileName(print.view.tree.name)}.${type}`;
-  return saveFile(name, async (path) => {
+  return saveFile(`${drawingName(print)}.${type}`, async (path) => {
     const frame = print.box;
     const scale = imageScale(frame);
     const probes = PROBES.map(
@@ -423,32 +459,41 @@ export const exportImage = (print: Print) => {
 const page = (css: string, body: string) =>
   `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:"><style>${FONT_CSS}${css}</style></head><body>${body}</body></html>`;
 
-export const exportTreePdf = (print: Print) =>
-  saveFile(`pha-do-${fileName(print.view.tree.name)}.pdf`, async (path) => {
-    const { box: frame, sheets: s } = print;
-    const [iw, ih] = [s.w - s.margin * 2, s.h - s.margin * 2];
-    const markup = await drawingMarkup(print);
-    const css = `@page{size:${s.w}mm ${s.h}mm;margin:0}body{margin:0}
-.sheet{position:relative;width:${s.w}mm;height:${s.h}mm;padding:${s.margin}mm;box-sizing:border-box;break-after:page;overflow:hidden}
-.sheet:last-child{break-after:auto}.sheet>svg{display:block;width:${iw}mm;height:${ih}mm}
-.sheet>p{position:absolute;left:${s.margin}mm;bottom:4.5mm;margin:0;font:7pt "${TEXT_FONT}";color:#6b625c}`;
-    const parts = tiles(frame, s);
-    const body = parts
-      .map((t, i) => {
-        // Tờ đầu chứa hình thật, các tờ sau trỏ lại để tệp không phình to.
-        const inner =
-          i === 0 ? `<g id="tree">${markup}</g>` : '<use href="#tree"/>';
-        const area =
-          parts.length === 1
-            ? `${frame.x} ${frame.y} ${frame.w} ${frame.h}`
-            : `${t.x} ${t.y} ${t.w} ${t.h}`;
-        const label =
-          parts.length === 1
-            ? ""
-            : `<p>Hàng ${t.row + 1}, cột ${t.col + 1}. Mép chung với tờ bên chồng lên nhau ${OVERLAP} mm.</p>`;
-        return `<div class="sheet"><svg viewBox="${area}" preserveAspectRatio="xMidYMid meet">${inner}</svg>${label}</div>`;
-      })
-      .join("");
+/** Một hình vẽ thành một hay nhiều tờ giấy. */
+async function paperSheets(print: Print): Promise<string> {
+  const { box: frame, sheets: s } = print;
+  const markup = await drawingMarkup(print);
+  const parts = tiles(frame, s);
+  return parts
+    .map((t, i) => {
+      // Tờ đầu chứa hình thật, các tờ sau trỏ lại để tệp không phình to.
+      const inner =
+        i === 0 ? `<g id="tree">${markup}</g>` : '<use href="#tree"/>';
+      const area =
+        parts.length === 1
+          ? `${frame.x} ${frame.y} ${frame.w} ${frame.h}`
+          : `${t.x} ${t.y} ${t.w} ${t.h}`;
+      const label =
+        parts.length === 1
+          ? ""
+          : `<p style="left:${s.margin}mm">Hàng ${t.row + 1}, cột ${t.col + 1}. Mép chung với tờ bên chồng lên nhau ${OVERLAP} mm.</p>`;
+      return `<div class="sheet" style="page:w${s.w};width:${s.w}mm;height:${s.h}mm;padding:${s.margin}mm"><svg viewBox="${area}" preserveAspectRatio="xMidYMid meet">${inner}</svg>${label}</div>`;
+    })
+    .join("");
+}
+
+/** Tách nhánh thì mỗi tờ một hình, tờ đứng tờ nằm tùy nhánh. */
+export const exportTreePdf = (prints: Print[]) =>
+  saveFile(`pha-do-${fileName(prints[0].view.tree.name)}.pdf`, async (path) => {
+    const sizes = prints.map(
+      ({ sheets: s }) => `@page w${s.w}{size:${s.w}mm ${s.h}mm;margin:0}`,
+    );
+    const css = `${[...new Set(sizes)].join("")}body{margin:0}
+.sheet{position:relative;box-sizing:border-box;break-after:page;overflow:hidden}
+.sheet:last-child{break-after:auto}.sheet>svg{display:block;width:100%;height:100%}
+.sheet>p{position:absolute;bottom:4.5mm;margin:0;font:7pt "${TEXT_FONT}";color:#6b625c}`;
+    let body = "";
+    for (const print of prints) body += await paperSheets(print);
     await api.write(path, await api.pdf(page(css, body)));
   });
 

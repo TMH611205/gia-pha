@@ -1913,6 +1913,10 @@ button.book {
     box-shadow: 0 2px 10px rgb(20 14 13 / 0.25);
   }
 }
+.pager {
+  justify-content: center;
+  padding-top: 8px;
+}
 @container (width < 860px) {
   .print {
     grid-template-columns: minmax(0, 1fr);

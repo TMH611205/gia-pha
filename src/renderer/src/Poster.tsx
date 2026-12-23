@@ -31,40 +31,90 @@ interface Line {
   fill: string;
 }
 
+const LARGE = {
+  size: 40,
+  step: 54,
+  font: DISPLAY_FONT,
+  weight: 700,
+  fill: ANTIQUE.son,
+};
+const SMALL = {
+  size: 18,
+  step: 27,
+  font: TEXT_FONT,
+  weight: 500,
+  fill: ANTIQUE.ink,
+};
+
+/** Đầu một tờ nhánh: nhánh của ai, tờ số mấy, tiếp từ tờ nào. */
+export function pageLines({ tree, rootId, genOf, page }: TreePlan): Line[] {
+  const { no, of, from } = page!;
+  return [
+    {
+      ...LARGE,
+      text: `Nhánh ${tree.people[rootId].name}, đời thứ ${genOf(0)}`,
+    },
+    {
+      ...SMALL,
+      text: `${tree.name}. Tờ ${no}/${of}${from ? `, tiếp từ tờ ${from}` : ""}.`,
+    },
+  ];
+}
+export const linesHeight = (lines: Line[]) =>
+  lines.reduce((sum, l) => sum + l.step, 8);
+
+/** Các dòng chữ canh giữa `cx`, dòng nào rộng quá `room` thì nhỏ lại. */
+export function Lines(props: {
+  lines: Line[];
+  cx: number;
+  y: number;
+  room: number;
+  scale: number;
+}) {
+  const { lines, cx, room, scale } = props;
+  let y = props.y + 8 * scale;
+  return lines.map(({ text, size, step, font, weight, fill }) => {
+    const wide = textWidth(text, `${weight} ${size}px "${font}"`);
+    y += step * scale;
+    return (
+      <text
+        key={text}
+        x={cx}
+        y={y - step * scale * 0.26}
+        textAnchor="middle"
+        fontFamily={`"${font}", sans-serif`}
+        fontSize={size * Math.min(scale, room / wide)}
+        fontWeight={weight}
+        fill={fill}
+      >
+        {text}
+      </text>
+    );
+  });
+}
+
 /** Tên phả, nhánh đang xem và quê gốc, treo dưới hoành phi. */
-function titleLines({ tree, rootId, ancestors }: TreePlan): Line[] {
-  const small = {
-    size: 18,
-    step: 27,
-    font: TEXT_FONT,
-    weight: 500,
-    fill: ANTIQUE.ink,
-  };
+function titleLines(view: TreePlan): Line[] {
+  const { tree, rootId, ancestors, page } = view;
+  if (page?.from) return pageLines(view);
   const who = tree.people[rootId].name;
   const lines: Line[] = [];
-  if (tree.motto)
-    lines.push({
-      text: tree.name,
-      size: 40,
-      step: 54,
-      font: DISPLAY_FONT,
-      weight: 700,
-      fill: ANTIQUE.son,
-    });
-  if (ancestors) lines.push({ ...small, text: `Tổ tiên của ${who}` });
+  if (tree.motto) lines.push({ ...LARGE, text: tree.name });
+  if (ancestors) lines.push({ ...SMALL, text: `Tổ tiên của ${who}` });
   else if (rootId !== relations(tree).root?.id)
-    lines.push({ ...small, text: `Nhánh ${who}` });
+    lines.push({ ...SMALL, text: `Nhánh ${who}` });
   if (tree.hometown)
-    lines.push({ ...small, text: `Quê gốc: ${tree.hometown}` });
+    lines.push({ ...SMALL, text: `Quê gốc: ${tree.hometown}` });
   return lines;
 }
 const couplets = (tree: Tree) =>
   [tree.coupletLeft, tree.coupletRight].map(coupletWords);
 
 const place = (view: TreePlan, aspect?: number, size?: Box) => {
-  const { plan, horizontal, tree } = view;
+  const { plan, horizontal, tree, page } = view;
   const { box, nodes, rows } = plan;
   const first = nodes.filter((n) => n.depth === 0).map((n) => n.x);
+  const bare = !!page?.from;
   return compose(
     {
       tree: box,
@@ -72,8 +122,9 @@ const place = (view: TreePlan, aspect?: number, size?: Box) => {
       root: horizontal
         ? box.x + box.w / 2
         : (Math.min(...first) + Math.max(...first)) / 2,
-      words: Math.max(...couplets(tree).map((w) => w.length)),
-      title: titleLines(view).reduce((sum, l) => sum + l.step, 8),
+      bare,
+      words: bare ? 0 : Math.max(...couplets(tree).map((w) => w.length)),
+      title: linesHeight(titleLines(view)),
       tags: rows.length < 2 ? "none" : horizontal ? "top" : "side",
     },
     aspect,
@@ -132,7 +183,7 @@ function Frame({ box, u }: { box: Box; u: number }) {
     <>
       <defs>
         <image id="edge" href={ART.edge} width={TILE.w} height={TILE.h} />
-        <image id="corner" href={ART.corner} width={corner} height={corner} />
+        <image id="corner" href={ART.corner} width={1} height={1} />
       </defs>
       {run(across, (at) => `translate(${x + corner + at} ${y + inset})`)}
       {run(
@@ -149,7 +200,11 @@ function Frame({ box, u }: { box: Box; u: number }) {
       )}
       {[x, x + w - corner].flatMap((cx) =>
         [y, y + h - corner].map((cy) => (
-          <use key={`${cx} ${cy}`} href="#corner" x={cx} y={cy} />
+          <use
+            key={`${cx} ${cy}`}
+            href="#corner"
+            transform={`translate(${cx} ${cy}) scale(${corner})`}
+          />
         )),
       )}
     </>
@@ -229,7 +284,7 @@ export function Foot(props: {
   scale: number;
 }) {
   const { view, palette, cx, y, room, scale } = props;
-  const { tree, plan, colorBy } = view;
+  const { tree, plan, colorBy, page } = view;
   const people = [...new Set(plan.nodes.map((n) => n.id))].map(
     (id) => tree.people[id],
   );
@@ -272,7 +327,8 @@ export function Foot(props: {
   ];
   const now = today();
   const lunar = toLunar(now)!;
-  const note = `${plan.rows.length} đời, ${people.length} người. In ngày ${solarText(now)}, nhằm ${lunarText(lunar)} năm ${canChi(lunar.y)}.`;
+  const sheet = page ? `Tờ ${page.no}/${page.of}. ` : "";
+  const note = `${sheet}${plan.rows.length} đời, ${people.length} người. In ngày ${solarText(now)}, nhằm ${lunarText(lunar)} năm ${canChi(lunar.y)}.`;
   const width = (text: string) => textWidth(text, `500 13px "${TEXT_FONT}"`);
   const widths = items.map(([text]) => 21 + width(text) + 22);
   const total = widths.reduce((a, b) => a + b, -22);
@@ -311,7 +367,7 @@ export function PosterDrawing(props: {
   const { view, poster, photos } = props;
   const { tree, plan, horizontal } = view;
   const { box, cx, sign, u } = poster;
-  let y = poster.title + 8 * u;
+  const room = box.w - 2 * (CORNER + 24) * u;
   return (
     <g fontFamily={`"${TEXT_FONT}", sans-serif`}>
       <image
@@ -333,29 +389,21 @@ export function PosterDrawing(props: {
         }
       />
       <Frame box={box} u={u} />
-      <Sign cx={cx} y={sign.y} w={sign.w} text={tree.motto ?? tree.name} />
-      {titleLines(view).map(({ text, size, step, font, weight, fill }) => {
-        const wide = textWidth(text, `${weight} ${size}px "${font}"`);
-        y += step * u;
-        return (
-          <text
-            key={text}
-            x={cx}
-            y={y - step * u * 0.26}
-            textAnchor="middle"
-            fontFamily={`"${font}", sans-serif`}
-            fontSize={size * u * Math.min(1, sign.w / (wide * u))}
-            fontWeight={weight}
-            fill={fill}
-          >
-            {text}
-          </text>
-        );
-      })}
+      {sign.w > 0 && (
+        <Sign cx={cx} y={sign.y} w={sign.w} text={tree.motto ?? tree.name} />
+      )}
+      <Lines
+        lines={titleLines(view)}
+        cx={cx}
+        y={poster.title}
+        room={sign.w || room}
+        scale={u}
+      />
       <Plates
-        plates={couplets(tree).flatMap((words, i) =>
-          words.length ? [{ ...poster.plates[i], words }] : [],
-        )}
+        plates={poster.plates.flatMap((plate, i) => {
+          const words = couplets(tree)[i];
+          return words.length ? [{ ...plate, words }] : [];
+        })}
       />
       <Tags view={view} poster={poster} />
       <Drawing
@@ -369,7 +417,7 @@ export function PosterDrawing(props: {
         palette={ANTIQUE}
         cx={cx}
         y={poster.foot}
-        room={box.w - 2 * (CORNER + 24) * u}
+        room={room}
         scale={poster.v}
       />
       <title>{tree.name}</title>

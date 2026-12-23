@@ -3,8 +3,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent, ReactNode } from "react";
 import { isDeceased } from "../../core/dates.ts";
 import { layout } from "../../core/layout.ts";
-import type { Layout, LayoutNode } from "../../core/layout.ts";
+import type { Layout, LayoutNode, LayoutOptions } from "../../core/layout.ts";
 import { relations } from "../../core/relations.ts";
+import { onPage } from "../../core/split.ts";
+import type { Page } from "../../core/split.ts";
 import type { Tree } from "../../core/types.ts";
 import type { ViewOptions } from "../../shared/api.ts";
 import { ART } from "./art.ts";
@@ -45,8 +47,12 @@ export interface TreePlan {
   horizontal: boolean;
   photos: boolean;
   colorBy: ViewOptions["colorBy"];
+  /** Có khi in mỗi nhánh một tờ. */
+  page?: Page;
   /** Dàn lại, giãn các đời `gap` lần và giãn anh em `air` lần. */
   respace: (gap: number, air?: number) => TreePlan;
+  /** Phần cây nằm trên một tờ. */
+  only: (page: Page) => TreePlan;
 }
 
 export function useTreePlan(): TreePlan {
@@ -64,42 +70,47 @@ export function useTreePlan(): TreePlan {
   );
   return useMemo(() => {
     const card = cardSize(horizontal, photos, antique);
-    const first = relations(tree).gen.get(rootId) ?? 1;
-    const genOf = (depth: number) => first + (ancestors ? -depth : depth);
-    const respace = (gap: number, air = 1): TreePlan => {
-      const plan = layout(tree, {
-        mode: ancestors ? "ancestors" : "descendants",
-        rootId,
-        horizontal,
-        card,
-        spouses,
-        daughters,
-        maxDepth: view.depth || Infinity,
-        collapsed,
-        gap,
-        air,
-      });
-      const altar = ancestors
-        ? null
-        : altarFor(tree, plan, card, horizontal, antique);
-      const box = altar?.box ?? plan.box;
-      return {
-        tree,
-        plan,
-        card,
-        altar,
-        box,
-        genOf,
-        rootId,
-        ancestors,
-        antique,
-        horizontal,
-        photos,
-        colorBy,
-        respace,
-      };
+    const whole: LayoutOptions = {
+      mode: ancestors ? "ancestors" : "descendants",
+      rootId,
+      horizontal,
+      card,
+      spouses,
+      daughters,
+      maxDepth: view.depth || Infinity,
+      collapsed,
     };
-    return respace(1);
+    const only = (page?: Page): TreePlan => {
+      const options = page ? onPage(whole, page) : whole;
+      const first = (relations(tree).gen.get(rootId) ?? 1) + (page?.depth ?? 0);
+      const genOf = (depth: number) => first + (ancestors ? -depth : depth);
+      const respace = (gap: number, air = 1): TreePlan => {
+        const plan = layout(tree, { ...options, gap, air });
+        const altar = ancestors
+          ? null
+          : altarFor(tree, plan, card, horizontal, antique);
+        const box = altar?.box ?? plan.box;
+        return {
+          tree,
+          plan,
+          card,
+          altar,
+          box,
+          genOf,
+          rootId: options.rootId,
+          ancestors,
+          antique,
+          horizontal,
+          photos,
+          colorBy,
+          page,
+          respace,
+          only,
+        };
+      };
+      return respace(1);
+    };
+    return only();
   }, [
     tree,
     rootId,

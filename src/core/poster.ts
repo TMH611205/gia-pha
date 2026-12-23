@@ -27,6 +27,8 @@ export interface PosterOptions {
   root: number;
   /** Số chữ của vế đối dài hơn; 0 là không treo câu đối. */
   words: number;
+  /** Tờ nhánh: không treo hoành phi. */
+  bare?: boolean;
   /** Chiều cao các dòng chữ dưới hoành phi. */
   title: number;
   /** Nhãn đời nằm hai bên cây, trên và dưới cây, hoặc không có. */
@@ -60,16 +62,18 @@ function measure(o: PosterOptions, u: number, most: number) {
   const v = Math.sqrt(u);
   const rim = (CORNER + PAD) * u;
   const plate = plateHeight(o.words) * u;
-  const head = Math.max((SIGN.h + o.title) * u, plate);
+  const sign = o.bare ? { w: 0, h: 0 } : { w: SIGN.w * u, h: SIGN.h * u };
+  const head = Math.max(sign.h + o.title * u, plate);
   const lane = {
     x: o.tags === "side" ? TAG.w * v : 0,
     y: o.tags === "top" ? TAG.h * v : 0,
   };
-  const top = (SIGN.w + (o.words ? 2 * (PLATE.w + PLATE.gap) : 0)) * u;
+  const top = sign.w + (o.words ? 2 * (PLATE.w + PLATE.gap) : 0) * u;
   return {
     v,
     rim,
     plate,
+    sign,
     head,
     lane,
     w: 2 * rim + Math.max(balanced(o, most) + 2 * lane.x, top),
@@ -111,12 +115,7 @@ export function compose(o: PosterOptions, aspect?: number): Poster {
   const cx = middle + clamp(o.root - middle, -free, free);
   const top = tree.y - m.lane.y - TREE_GAP * u - m.head - spare * 0.2;
   const box = { x: cx - w / 2, y: top - spare * 0.1 - m.rim, w, h };
-  const sign = {
-    x: cx - (SIGN.w * u) / 2,
-    y: top,
-    w: SIGN.w * u,
-    h: SIGN.h * u,
-  };
+  const sign = { x: cx - m.sign.w / 2, y: top, ...m.sign };
   const inner = w / 2 - m.rim;
   return {
     box,
