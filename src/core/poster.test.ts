@@ -21,12 +21,17 @@ test("tờ phả: đúng tỉ lệ giấy, mọi thứ nằm trong viền và kh
     { x: -9000, y: -64, w: 30_000, h: 1500 },
     { x: 0, y: -1500, w: 1700, h: 3000 },
   ])
-    for (const words of [0, 7, 14])
+    for (const hung of [
+      { words: 0, bare: true },
+      { words: 0 },
+      { words: 7 },
+      { words: 14 },
+    ])
       for (const tags of ["side", "top", "none"] as const)
         for (const aspect of [undefined, 1.44, 0.69, 2.6]) {
-          const o: PosterOptions = { tree, root: 0, words, title: 86, tags };
+          const o: PosterOptions = { tree, root: 0, ...hung, title: 86, tags };
           const p = compose(o, aspect);
-          const where = JSON.stringify({ tree, words, tags, aspect });
+          const where = JSON.stringify({ tree, ...hung, tags, aspect });
           if (aspect)
             assert.ok(Math.abs(p.box.w / p.box.h - aspect) < 1e-6, where);
           const title = { ...p.sign, y: p.title, h: 86 * p.u };

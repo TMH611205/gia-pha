@@ -143,6 +143,7 @@ function route(path: Step[]) {
     return {
       key: n.key,
       id: n.id,
+      parent: up.id,
       flat,
       d: flat
         ? `M${before.x + CARD.w / 2} ${n.y}H${n.x - CARD.w / 2}`

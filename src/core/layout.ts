@@ -12,7 +12,8 @@ export interface LayoutOptions {
   /** Hiện con cháu của con gái. */
   daughters: boolean;
   maxDepth: number;
-  collapsed: ReadonlySet<string>;
+  /** Những người không vẽ con. */
+  collapsed: Pick<ReadonlySet<string>, "has">;
   /** Giãn khoảng cách giữa các đời bao nhiêu lần. */
   gap?: number;
   /** Giãn khoảng cách giữa anh em, giữa các nhánh bao nhiêu lần. */
@@ -33,6 +34,8 @@ export interface LayoutEdge {
   key: string;
   /** Người con ở cuối đường nối. */
   id: string;
+  /** Cha hoặc mẹ ở đầu kia. */
+  parent: string;
   d: string;
   dashed: boolean;
 }
@@ -223,6 +226,7 @@ export function layout(tree: Tree, options: LayoutOptions): Layout {
         out.edges.push({
           key: `${unit.person.id}>${kid.person.id}`,
           id: up ? unit.person.id : kid.person.id,
+          parent: up ? kid.person.id : unit.person.id,
           dashed: !up && !!kid.person.adopted,
           d:
             r < 0.5

@@ -96,6 +96,8 @@ export const printable = (s: Sheets) => {
 
 /** Cỡ chữ (pt) của tên người trên giấy. */
 export const namePoints = (scale: number) => (13 * scale) / 0.3528;
+/** Từ cỡ này trở lên là đọc rõ. */
+export const CLEAR = 7;
 
 /** Phần hình vẽ nằm trên từng tờ. */
 export function tiles(box: { x: number; y: number }, s: Sheets) {

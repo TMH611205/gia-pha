@@ -226,6 +226,12 @@ test("xuất mọi loại tệp, nhập lại không mất dữ liệu", async (
   assert.equal(pages(await save("Lưu PDF", "mot-to.pdf")), 1);
   await pick(1, "3");
   assert.ok(pages(await save("Lưu PDF", "ghep.pdf")) >= 3);
+  await pick(1, "0");
+  const branches = ui.page.getByText(/^\d+ tờ A4, mỗi nhánh một tờ/);
+  const count = parseInt(await branches.innerText());
+  assert.equal(pages(await save("Lưu PDF", "nhanh.pdf")), count);
+  await ui.button("Tờ sau").click();
+  await ui.page.getByText(`Tờ 2/${count}: nhánh`).waitFor();
   await ui.page.getByText("Giản dị", { exact: true }).click();
   assert.equal(start(await save("Lưu ảnh PNG", "do.png")), "\x89PNG");
   const ics = (await save("Lưu lịch", "gio.ics")).toString();

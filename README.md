@@ -67,7 +67,7 @@ Tệp giữ nguyên nội dung lúc lưu, nên sửa phả xong thì lưu và g�
 
 - Vẽ dọc hoặc ngang, xem con cháu hoặc tổ tiên của bất kỳ ai, gập từng nhánh, tô màu theo nam nữ hoặc theo chi.
 - Có hai kiểu vẽ. Kiểu cổ truyền có nền giấy cổ, viền hoa sen, hoành phi chạm rồng, câu đối và thẻ tên đứng như bài vị. Kiểu giản dị nền trắng, ít tốn mực.
-- In vừa một tờ từ A4 đến A0, ghép từ nhiều tờ, hoặc trên một trang khổ lớn để đem ra tiệm. Xuất được PDF, ảnh và SVG.
+- In vừa một tờ từ A4 đến A0, ghép từ nhiều tờ, hoặc trên một trang khổ lớn để đem ra tiệm. Họ đông người thì in mỗi nhánh một tờ cho chữ khỏi nhỏ, trên thẻ ghi sẵn xem tiếp ở tờ nào. Xuất được PDF, ảnh và SVG.
 
 ![Phả đồ bảy đời in trên một trang khổ lớn](docs/ban-in.jpg)
 

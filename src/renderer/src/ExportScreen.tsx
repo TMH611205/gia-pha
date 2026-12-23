@@ -1,8 +1,14 @@
-import { BookOpen, Download, FolderOpen } from "lucide-react";
+import {
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  FolderOpen,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { namePoints, PAPERS, tiles } from "../../core/paper.ts";
-import type { Paper, Sheets } from "../../core/paper.ts";
+import { CLEAR, namePoints, PAPERS, tiles } from "../../core/paper.ts";
+import type { Paper } from "../../core/paper.ts";
 import { BookView } from "./BookView.tsx";
 import {
   exportCalendar,
@@ -14,12 +20,14 @@ import {
   exportTemplate,
   exportTreePdf,
   imageType,
+  layBranches,
   layPrint,
   imageScale,
   makeBook,
   PrintDrawing,
   saveBook,
 } from "./files.tsx";
+import type { Print } from "./files.tsx";
 import { attempt, exportPack, pickFile, set, useTree } from "./store.ts";
 import { StyleSwitch, useTreePlan } from "./TreeScreen.tsx";
 import type { TreePlan } from "./TreeScreen.tsx";
@@ -111,7 +119,10 @@ function Row(props: { title: string; text: string; children: ReactNode }) {
 const metres = (mm: number) =>
   (mm / 1000).toLocaleString("vi", { maximumFractionDigits: 2 });
 
-function describe(paper: Paper, s: Sheets): string {
+function describe(paper: Paper, prints: Print[]): string {
+  const s = prints[0].sheets;
+  if (prints.length > 1)
+    return `${prints.length} tờ ${paper}, mỗi nhánh một tờ. Người có con cháu nằm ở tờ khác thì trên thẻ ghi xem tờ mấy.`;
   if (paper === "fit") {
     const small = Math.min(s.w, s.h) <= 297 && Math.max(s.w, s.h) <= 420;
     return `Một trang ${metres(s.w)} × ${metres(s.h)} m, ${small ? "in vừa trên một tờ A3" : "hợp để đem ra tiệm in khổ lớn hoặc in bạt"}.`;
@@ -121,22 +132,32 @@ function describe(paper: Paper, s: Sheets): string {
     ? `Một tờ ${paper} ${way}.`
     : `${s.cols * s.rows} tờ ${paper} ${way}, ghép ${s.cols} cột, ${s.rows} hàng. Mép các tờ in chồng lên nhau 8 mm để dán.`;
 }
-function legibility(points: number): string {
+function legibility(points: number, many: boolean, split: boolean): string {
   const size = points.toLocaleString("vi", { maximumFractionDigits: 1 });
-  if (points >= 7) return `Tên người cỡ ${size} pt, đọc rõ.`;
-  if (points >= 4.5) return `Tên người cỡ ${size} pt, nhỏ nhưng còn đọc được.`;
-  return `Tên người chỉ còn cỡ ${size} pt, khó đọc. Hãy chọn khổ lớn hơn hoặc ghép nhiều tờ.`;
+  const who = many ? "Tên người nhỏ nhất" : "Tên người";
+  if (points >= CLEAR) return `${who} cỡ ${size} pt, đọc rõ.`;
+  if (points >= 4.5) return `${who} cỡ ${size} pt, nhỏ nhưng còn đọc được.`;
+  const ways = split
+    ? "khổ lớn hơn, ghép nhiều tờ hoặc in mỗi nhánh một tờ"
+    : "khổ lớn hơn hoặc ghép nhiều tờ";
+  return `${who} chỉ còn cỡ ${size} pt, khó đọc. Hãy chọn ${ways}.`;
 }
 
 function TreePrint({ view }: { view: TreePlan }) {
   const [paper, setPaper] = useState<Paper>("fit");
+  /** Số tờ ghép theo bề ngang; 0 là mỗi nhánh một tờ. */
   const [across, setAcross] = useState(1);
-  const print = useMemo(
-    () => layPrint(view, paper, across),
-    [view, paper, across],
+  const [at, setAt] = useState(0);
+  const branches = !across && paper !== "fit" && !view.ancestors;
+  const prints = useMemo(
+    () =>
+      branches ? layBranches(view, paper) : [layPrint(view, paper, across)],
+    [view, paper, across, branches],
   );
+  const print = prints[Math.min(at, prints.length - 1)];
   const { box: frame, sheets: s } = print;
-  const points = namePoints(s.scale);
+  const { page } = print.view;
+  const points = Math.min(...prints.map((p) => namePoints(p.sheets.scale)));
   const parts = tiles(frame, s);
   const scale = imageScale(frame);
   const photos = { get: (file: string) => photoUrl(view.tree.id, file) };
@@ -145,28 +166,54 @@ function TreePrint({ view }: { view: TreePlan }) {
     <section>
       <h2>Phả đồ</h2>
       <div className="print">
-        <div className="preview">
-          <svg
-            viewBox={`${frame.x} ${frame.y} ${frame.w} ${frame.h}`}
-            role="img"
-            aria-label="Xem trước bản in"
-          >
-            <PrintDrawing print={print} photos={photos} />
-            {parts.length > 1 &&
-              parts.map((t) => (
-                <rect
-                  key={`${t.row}-${t.col}`}
-                  x={t.x}
-                  y={t.y}
-                  width={t.w}
-                  height={t.h}
-                  fill="none"
-                  stroke="#9c1f17"
-                  strokeDasharray="10 6"
-                  vectorEffect="non-scaling-stroke"
-                />
-              ))}
-          </svg>
+        <div>
+          <div className="preview">
+            <svg
+              viewBox={`${frame.x} ${frame.y} ${frame.w} ${frame.h}`}
+              role="img"
+              aria-label="Xem trước bản in"
+            >
+              <PrintDrawing print={print} photos={photos} />
+              {parts.length > 1 &&
+                parts.map((t) => (
+                  <rect
+                    key={`${t.row}-${t.col}`}
+                    x={t.x}
+                    y={t.y}
+                    width={t.w}
+                    height={t.h}
+                    fill="none"
+                    stroke="#9c1f17"
+                    strokeDasharray="10 6"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ))}
+            </svg>
+          </div>
+          {page && (
+            <div className="row pager">
+              <button
+                className="icon"
+                aria-label="Tờ trước"
+                disabled={page.no === 1}
+                onClick={() => setAt(page.no - 2)}
+              >
+                <ChevronLeft />
+              </button>
+              <span aria-live="polite">
+                Tờ {page.no}/{page.of}: nhánh{" "}
+                {view.tree.people[page.rootId].name}
+              </span>
+              <button
+                className="icon"
+                aria-label="Tờ sau"
+                disabled={page.no === page.of}
+                onClick={() => setAt(page.no)}
+              >
+                <ChevronRight />
+              </button>
+            </div>
+          )}
         </div>
         <div>
           <p>
@@ -194,7 +241,8 @@ function TreePrint({ view }: { view: TreePlan }) {
                 value={paper}
                 onChange={(e) => {
                   setPaper(e.target.value as Paper);
-                  setAcross(1);
+                  setAcross(Math.min(across, 1));
+                  setAt(0);
                 }}
               >
                 {Object.keys(PAPERS).map((p) => (
@@ -210,24 +258,37 @@ function TreePrint({ view }: { view: TreePlan }) {
                 <select
                   className="input"
                   value={across}
-                  onChange={(e) => setAcross(Number(e.target.value))}
+                  onChange={(e) => {
+                    setAcross(Number(e.target.value));
+                    setAt(0);
+                  }}
                 >
-                  {Array.from({ length: 10 }, (_, i) => (
-                    <option key={i} value={i + 1}>
-                      {i ? `${i + 1} tờ theo bề ngang` : "Gói gọn một tờ"}
+                  <option value={1}>Gói gọn một tờ</option>
+                  {!view.ancestors && (
+                    <option value={0}>Mỗi nhánh một tờ</option>
+                  )}
+                  {Array.from({ length: 9 }, (_, i) => (
+                    <option key={i} value={i + 2}>
+                      {i + 2} tờ theo bề ngang
                     </option>
                   ))}
                 </select>
               </label>
             )}
           </div>
-          <p>{describe(paper, s)}</p>
-          <p className={points < 4.5 ? "error" : ""}>{legibility(points)}</p>
+          <p>{describe(paper, prints)}</p>
+          <p className={points < 4.5 ? "error" : ""}>
+            {legibility(
+              points,
+              prints.length > 1,
+              !branches && !view.ancestors,
+            )}
+          </p>
           <div className="row wrap">
             <Save
               primary
               label="Lưu PDF"
-              onClick={() => exportTreePdf(print)}
+              onClick={() => exportTreePdf(prints)}
             />
             <Save
               label={`Lưu ảnh ${imageType(print).toUpperCase()}`}
@@ -236,6 +297,7 @@ function TreePrint({ view }: { view: TreePlan }) {
             <Save label="Lưu SVG" onClick={() => exportSvg(print)} />
           </div>
           <p className="muted">
+            {prints.length > 1 && "Ảnh và SVG chỉ có tờ đang xem. "}
             Ảnh rộng {Math.round(frame.w * scale).toLocaleString("vi")} ×{" "}
             {Math.round(frame.h * scale).toLocaleString("vi")} điểm ảnh.
           </p>

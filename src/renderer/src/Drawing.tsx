@@ -4,6 +4,7 @@ import { isDeceased, lifeText } from "../../core/dates.ts";
 import type { Layout, LayoutNode } from "../../core/layout.ts";
 import { PLATE, plateHeight, SIGN } from "../../core/poster.ts";
 import { relations } from "../../core/relations.ts";
+import type { Page } from "../../core/split.ts";
 import type { Person, Tree } from "../../core/types.ts";
 import type { ViewOptions } from "../../shared/api.ts";
 import { ART } from "./art.ts";
@@ -216,6 +217,8 @@ export interface DrawingProps {
   view?: { x0: number; y0: number; x1: number; y1: number };
   /** Bản in: không có nút thu gọn. */
   still?: boolean;
+  /** Có khi in mỗi nhánh một tờ. */
+  page?: Page;
 }
 
 export const Drawing = memo(function Drawing(props: DrawingProps) {
@@ -276,6 +279,7 @@ function Node({
   palette,
   photoUrl,
   still,
+  page,
 }: DrawingProps & { node: LayoutNode }) {
   const person = tree.people[node.id];
   const { blood, gen } = relations(tree);
@@ -299,6 +303,8 @@ function Node({
     ? tallLines(person.name, [label, life], card, gone, photos)
     : wideLines(person.name, [label, life], card, gone, photos, horizontal);
   const file = person.photos?.[0]?.file;
+  const sheet = page?.home.get(node.id);
+  const away = sheet !== page?.no && sheet;
 
   return (
     <g
@@ -370,8 +376,14 @@ function Node({
       ))}
       {node.hidden > 0 ? (
         <Fold
-          at={horizontal ? [card.w / 2, 0] : [0, card.h / 2]}
-          text={`+${node.hidden}`}
+          at={
+            !horizontal
+              ? [0, card.h / 2]
+              : away
+                ? [card.w / 2 - 44, card.h / 2]
+                : [card.w / 2, 0]
+          }
+          text={away ? `xem tờ ${away}` : `+${node.hidden}`}
           fill={palette.son}
           ink={palette === DARK ? "#1e1716" : "#ffffff"}
         />
